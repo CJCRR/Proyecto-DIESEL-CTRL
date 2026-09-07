@@ -18,6 +18,15 @@ const tagsInput = document.getElementById('c_tags');
 let clientes = [];
 let seleccionado = null;
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
 
 
 function renderTabla(filtro = '') {
@@ -52,19 +61,43 @@ function fillForm(c) {
 async function cargarHistorial() {
     const q = (cedulaInput.value || nombreInput.value || '').trim();
     const body = document.getElementById('c_historial');
+    if (!body) return;
     if (!q) {
         body.innerHTML = '';
         return;
     }
     try {
-        const rows = await apiFetchJson(`/reportes/historial-cliente?q=${encodeURIComponent(q)}&limit=20`);
+        const data = await apiFetchJson(`/reportes/historial-cliente?q=${encodeURIComponent(q)}&limit=20`);
+        const rows = Array.isArray(data)
+            ? data
+            : Array.isArray(data?.items)
+                ? data.items
+                : [];
+
+        if (!rows.length) {
+            body.innerHTML = '<tr><td colspan="5" class="p-2 text-slate-400">Sin ventas para este cliente.</td></tr>';
+            return;
+        }
+
         body.innerHTML = rows
             .map(
-                (r) => `<tr><td class=\"p-2\">${new Date(r.fecha).toLocaleString()}</td><td class=\"p-2\">${r.vendedor || ''}</td><td class=\"p-2 text-right\">${formatNumber(r.total_usd || 0, 2)}</td></tr>`,
+                (r) => {
+                    const notaHref = r?.id ? `/nota/${encodeURIComponent(r.id)}` : '';
+                    return `
+                        <tr class="hover:bg-slate-50">
+                            <td class="p-2 whitespace-nowrap">${escapeHtml(new Date(r.fecha).toLocaleString())}</td>
+                            <td class="p-2">${escapeHtml(r.vendedor || '—')}</td>
+                            <td class="p-2">${escapeHtml(r.metodo_pago || '—')}</td>
+                            <td class="p-2 text-right whitespace-nowrap">${formatNumber(r.total_usd || 0, 2)}</td>
+                            <td class="p-2 text-right whitespace-nowrap">${notaHref ? `<a href="${notaHref}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-sky-700 shadow-sm transition hover:-translate-y-[1px] hover:border-sky-300 hover:bg-sky-100 hover:text-sky-800" aria-label="Abrir nota de la venta ${escapeHtml(r.id || '')}"><i class="fas fa-file-invoice text-[10px]"></i><span>Abrir nota</span></a>` : '<span class="text-slate-300">—</span>'}</td>
+                        </tr>
+                    `;
+                },
             )
             .join('');
     } catch (err) {
         console.error(err);
+        body.innerHTML = '<tr><td colspan="5" class="p-2 text-rose-600">Error cargando historial.</td></tr>';
     }
 }
 
