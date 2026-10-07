@@ -11,6 +11,7 @@ const { handleMessage } = require('../services/whatsappService');
 const logger = require('../services/logger');
 
 const router = express.Router();
+const SERVER_BOOT_TIME = Math.floor(Date.now() / 1000);
 const recentWahaMessageIds = new Map();
 const WAHA_DEDUP_TTL_MS = 2 * 60 * 1000;
 
@@ -52,6 +53,37 @@ function shouldProcessWahaMessage(body, message) {
 
     recentWahaMessageIds.set(key, Date.now() + WAHA_DEDUP_TTL_MS);
     return true;
+}
+
+function isStaleWahaMessage(message, now = Math.floor(Date.now() / 1000)) {
+    const rawTimestamp = Number(message.timestamp);
+    if (!Number.isFinite(rawTimestamp) || rawTimestamp <= 0) {
+        return false;
+    }
+
+    const timestamp = rawTimestamp > 1e12
+        ? Math.floor(rawTimestamp / 1000)
+        : Math.floor(rawTimestamp);
+    return timestamp < SERVER_BOOT_TIME || now - timestamp > 60;
+}
+
+function isExcludedWahaNumber(from) {
+    const excludedNumbers = String(process.env.EXCLUDED_NUMBERS || '')
+        .split(',')
+        .map((number) => number.trim().replace(/\D/g, ''))
+        .filter(Boolean);
+    if (!excludedNumbers.length) {
+        return false;
+    }
+
+    const cleanFrom = String(from || '').replace(/\D/g, '');
+    const fromSuffix = cleanFrom.slice(-10);
+    return excludedNumbers.some((number) => {
+        const excludedSuffix = number.slice(-10);
+        return cleanFrom === number
+            || cleanFrom.includes(number)
+            || (fromSuffix.length === 10 && excludedSuffix === fromSuffix);
+    });
 }
 
 function queueReply(from, text, origin) {
@@ -171,6 +203,23 @@ router.post('/waha', (req, res) => {
         }
 
         if (/@g\.us$|@newsletter$/i.test(from) || from === 'status@broadcast') {
+            return;
+        }
+
+        if (isStaleWahaMessage(message)) {
+            const rawTimestamp = Number(message.timestamp);
+            const timestamp = rawTimestamp > 1e12
+                ? Math.floor(rawTimestamp / 1000)
+                : Math.floor(rawTimestamp);
+            logger.info('whatsapp/waha: mensaje antiguo o sincronizado ignorado', {
+                from,
+                ageSeconds: Math.floor(Date.now() / 1000) - timestamp,
+            });
+            return;
+        }
+
+        if (isExcludedWahaNumber(from)) {
+            logger.info('whatsapp/waha: contacto personal excluido', { from });
             return;
         }
 

@@ -14,6 +14,7 @@
     "build:scss": "sass public/styles/scss/main.scss:public/styles.css --no-source-map"
   },
   "dependencies": {
+    "@google/generative-ai": "^0.24.1",
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^9.0.0",
     "cookie-parser": "^1.4.6",

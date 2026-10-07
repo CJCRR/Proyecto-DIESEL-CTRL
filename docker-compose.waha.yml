@@ -4,6 +4,9 @@ services:
   diesel-ctrl-app:
     depends_on:
       - waha
+    env_file:
+      - path: .env
+        required: false
     environment:
       - WHATSAPP_PROVIDER=waha
       - WHATSAPP_EMPRESA_ID=1
@@ -12,6 +15,10 @@ services:
       - WAHA_API_KEY=9f1b5f3d7c1e4a2d9a8b6c5e4f3a2b1c
       - WAHA_SESSION=default
       - WAHA_WEBHOOK_HMAC_KEY=336786978008856345353
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      - ADMIN_WHATSAPP_NUMBER=${ADMIN_WHATSAPP_NUMBER:-}
+      - ADMIN_WHATSAPP_LID=${ADMIN_WHATSAPP_LID:-}
 
   waha:
     image: devlikeapro/waha
@@ -20,8 +27,12 @@ services:
       - "3001:3000"
     environment:
       - WAHA_API_KEY=9f1b5f3d7c1e4a2d9a8b6c5e4f3a2b1c
+      - WHATSAPP_DEFAULT_ENGINE=NOWEB
       - WAHA_DASHBOARD_USERNAME=admin
       - WAHA_DASHBOARD_PASSWORD=ADMIN123
+      - WHATSAPP_SWAGGER_USERNAME=admin
+      - WHATSAPP_SWAGGER_PASSWORD=ADMIN123
+      - WAHA_WEBJS_PUPPETER_ARGS=--no-sandbox,--disable-setuid-sandbox
       - WHATSAPP_HOOK_URL=http://diesel-ctrl-app:3000/whatsapp/waha
       - WHATSAPP_HOOK_EVENTS=message
       - WHATSAPP_HOOK_HMAC_KEY=336786978008856345353

@@ -6,6 +6,9 @@ services:
     container_name: diesel-ctrl-app
     ports:
       - "3000:3000"
+    env_file:
+      - path: .env
+        required: false
     environment:
       # Puerto interno de la app (debe coincidir con EXPOSE/PORT)
       - PORT=3000

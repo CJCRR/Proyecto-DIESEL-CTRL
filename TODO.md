@@ -395,3 +395,43 @@ mv ~/database.sqlite.backup database.sqlite
 
 # 8. Reiniciar
 pm2 restart diesel-ctrl
+
+## Fase 46: Asistente Gemini para WhatsApp y WAHA
+
+- [x] Instalar `@google/generative-ai` y mantener el backend en CommonJS.
+- [x] Crear `server/services/aiService.js` con function calling controlado para consultar inventario real.
+- [x] Filtrar la consulta por empresa, productos activos y stock agregado por depósitos; limitar a cinco resultados.
+- [x] Calcular el precio en bolívares usando la tasa BCV de la empresa y no exponer SQL a Gemini.
+- [x] Integrar Gemini como capa opcional en `handleMessage`, conservando las respuestas existentes como fallback.
+- [x] Enviar alerta al administrador cuando hubo una consulta de productos, evitando autoalertas al mismo número.
+- [x] Añadir pruebas mockeadas para API key ausente y function calling, sin depender de una API real.
+- [x] Pasar la configuración IA al servicio de aplicación en `docker-compose.waha.yml` sin guardar la API key en el repositorio.
+
+### Configuración local
+
+1. Copiar `.env.example` a `.env` y completar `GEMINI_API_KEY` y `ADMIN_WHATSAPP_NUMBER`.
+2. Confirmar `WHATSAPP_EMPRESA_ID` y `WHATSAPP_NIVEL_PRECIO` según la empresa atendida.
+3. Ejecutar `npm install` y validar con `npm test`.
+
+### Puesta en marcha con WAHA
+
+1. Desde la raíz del proyecto, ejecutar `docker compose -f docker-compose.yml -f docker-compose.waha.yml up -d` para iniciar la aplicación y WAHA en la misma red del proyecto.
+2. Abrir `http://localhost:3001/dashboard` o el puerto publicado de la VM.
+3. Iniciar sesión con las credenciales definidas en Compose y escanear el QR desde WhatsApp > Dispositivos vinculados.
+4. Verificar que la sesión esté conectada y que WAHA entregue eventos a `/whatsapp/waha`.
+5. Enviar desde otro número una consulta como `precio filtro para Iveco Daily` y comprobar la respuesta y la alerta administrativa.
+
+### Despliegue en VM con PM2
+
+1. Hacer backup de `database.sqlite` siguiendo la guía anterior.
+2. Actualizar código, ejecutar `npm install` y definir las variables en el `.env` de la VM.
+3. Levantar o actualizar WAHA con `docker compose -f docker-compose.waha.yml up -d`.
+4. Reiniciar la aplicación con `pm2 restart diesel-ctrl` y revisar `pm2 logs diesel-ctrl --lines 100`.
+5. Probar una consulta real y confirmar que el proceso permanezca `online`.
+
+### Rollback y contingencias
+
+- Si Gemini falla o se retira `GEMINI_API_KEY`, el bot continúa con `buildReply` y las reglas existentes.
+- Si el cambio de código causa problemas, detener PM2, restaurar el backup de SQLite solo si hubo una migración de datos, volver a la versión anterior e iniciar `pm2 start diesel-ctrl`.
+- Para una incidencia exclusiva de IA, quitar `GEMINI_API_KEY` del `.env`, reiniciar PM2 y revisar los logs; no es necesario tocar la base de datos.
+- No publicar la API key en Git, Compose ni logs. En producción se debe rotar la clave si fue expuesta.

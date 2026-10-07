@@ -1665,8 +1665,22 @@ if (btnMobileFiltros && filtrosInventario) {
 
 // Import / Export CSV handlers
 const csvFile = document.getElementById('csvFile');
+const btnSelectCsv = document.getElementById('btnSelectCsv');
+const csvFileName = document.getElementById('csvFileName');
 const btnImportCsv = document.getElementById('btnImportCsv');
 const btnExportCsv = document.getElementById('btnExportCsv');
+
+if (btnSelectCsv && csvFile) {
+    btnSelectCsv.addEventListener('click', () => csvFile.click());
+}
+
+if (csvFile && csvFileName) {
+    csvFile.addEventListener('change', () => {
+        const file = csvFile.files && csvFile.files[0];
+        csvFileName.textContent = file ? file.name : 'Sin archivos seleccionados';
+        csvFileName.title = file ? file.name : '';
+    });
+}
 
 btnExportCsv.addEventListener('click', async (e) => {
     e.preventDefault();

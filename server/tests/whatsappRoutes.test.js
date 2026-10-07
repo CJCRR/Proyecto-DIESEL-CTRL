@@ -43,6 +43,7 @@ describe('Rutas HTTP /whatsapp', () => {
   afterEach(() => {
     delete process.env.WHATSAPP_VERIFY_TOKEN;
     delete process.env.WAHA_WEBHOOK_HMAC_KEY;
+    delete process.env.EXCLUDED_NUMBERS;
   });
 
   test('GET /whatsapp/webhook devuelve challenge sanitizado', async () => {
@@ -175,5 +176,47 @@ describe('Rutas HTTP /whatsapp', () => {
     expect(first.status).toBe(200);
     expect(second.status).toBe(200);
     expect(handleMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test('POST /whatsapp/waha ignora mensajes antiguos sincronizados', async () => {
+    const payload = {
+      event: 'message',
+      session: 'default',
+      payload: {
+        id: 'false_584121234567@c.us_ANTIGUO',
+        from: '584121234567@c.us',
+        fromMe: false,
+        timestamp: Math.floor(Date.now() / 1000) - 3600,
+        body: 'Habla',
+      },
+    };
+
+    const res = await request(buildApp())
+      .post('/whatsapp/waha')
+      .send(payload);
+
+    expect(res.status).toBe(200);
+    expect(handleMessage).not.toHaveBeenCalled();
+  });
+
+  test('POST /whatsapp/waha ignora contactos excluidos por configuracion', async () => {
+    process.env.EXCLUDED_NUMBERS = '04121234567';
+    const payload = {
+      event: 'message',
+      session: 'default',
+      payload: {
+        id: 'false_584121234567@c.us_PERSONAL',
+        from: '584121234567@c.us',
+        fromMe: false,
+        body: 'Hola amigo',
+      },
+    };
+
+    const res = await request(buildApp())
+      .post('/whatsapp/waha')
+      .send(payload);
+
+    expect(res.status).toBe(200);
+    expect(handleMessage).not.toHaveBeenCalled();
   });
 });

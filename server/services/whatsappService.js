@@ -7,6 +7,7 @@ const https = require('https');
 const db = require('../db');
 const { obtenerTasaBcv, obtenerConfigGeneral } = require('./ajustesService');
 const logger = require('./logger');
+const { procesarMensajeConIA } = require('./aiService');
 
 const empresaIdRaw = process.env.WHATSAPP_EMPRESA_ID
     ? parseInt(process.env.WHATSAPP_EMPRESA_ID, 10)
@@ -388,7 +389,15 @@ function buildSearchTokens(text) {
 }
 
 function buildNormalizedSqlExpr(field) {
-    return `REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(lower(COALESCE(${field}, '')),'á','a'),'é','e'),'í','i'),'ó','o'),'ú','u'),'ñ','n'),'ü','u')`;
+    const chars = [
+        ['Á', 'a'], ['É', 'e'], ['Í', 'i'], ['Ó', 'o'], ['Ú', 'u'], ['Ñ', 'n'], ['Ü', 'u'],
+        ['á', 'a'], ['é', 'e'], ['í', 'i'], ['ó', 'o'], ['ú', 'u'], ['ñ', 'n'], ['ü', 'u'],
+    ];
+    let expr = `COALESCE(${field}, '')`;
+    for (const [from, to] of chars) {
+        expr = `REPLACE(${expr}, '${from}', '${to}')`;
+    }
+    return `lower(${expr})`;
 }
 
 function buscarProductos(termino) {
@@ -673,14 +682,65 @@ async function buildReply(from, text) {
 
 async function handleMessage(from, text) {
     try {
-        const reply = await buildReply(from, text);
+        let reply;
+        let productosConsultados = [];
+
+        if (String(process.env.GEMINI_API_KEY || '').trim()) {
+            const resultadoIA = await procesarMensajeConIA(from, text);
+            if (resultadoIA && resultadoIA.respuestaTexto) {
+                reply = resultadoIA.respuestaTexto;
+                productosConsultados = Array.isArray(resultadoIA.productosConsultados)
+                    ? resultadoIA.productosConsultados
+                    : [];
+            }
+        }
+
+        if (!reply) {
+            reply = await buildReply(from, text);
+        }
+
         await sendMessage(from, reply);
+
+        const adminNumber = String(process.env.ADMIN_WHATSAPP_NUMBER || '').trim();
+        const adminLid = String(process.env.ADMIN_WHATSAPP_LID || '').trim().toLowerCase();
+        const senderId = String(from || '').trim().toLowerCase();
+        const sameSender = normalizeWhatsappPhone(from) === normalizeWhatsappPhone(adminNumber)
+            || (adminLid && senderId === adminLid);
+        if (adminNumber && !sameSender) {
+            const piecesInfo = productosConsultados.length > 0
+                ? `\nPiezas consultadas: ${productosConsultados
+                    .map((product) => product.descripcion || product.codigo)
+                    .filter(Boolean)
+                    .join(', ')}`
+                : '';
+            try {
+                await sendMessage(adminNumber,
+                    `Nueva consulta en ${getBotName()}\n` +
+                    `Cliente: ${from}\n` +
+                    `Mensaje: "${String(text || '').slice(0, 300)}"` +
+                    piecesInfo);
+            } catch (adminError) {
+                logger.error('whatsappService: error enviando alerta al administrador', {
+                    message: adminError.message,
+                    stack: adminError.stack,
+                });
+            }
+        }
     } catch (error) {
         logger.error('whatsappService: error procesando mensaje', {
             message: error.message,
             stack: error.stack,
         });
-        await sendMessage(from, '⚠️ Ocurrió un error procesando tu solicitud. Por favor intenta de nuevo en unos momentos.');
+
+        try {
+            await sendMessage(from, await buildReply(from, text));
+        } catch (fallbackError) {
+            logger.error('whatsappService: error en fallback', {
+                message: fallbackError.message,
+                stack: fallbackError.stack,
+            });
+            await sendMessage(from, 'Ocurrio un error procesando tu solicitud. Por favor intenta de nuevo en unos momentos.');
+        }
     }
 }
 
