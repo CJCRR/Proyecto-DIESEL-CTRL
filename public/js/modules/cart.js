@@ -548,10 +548,11 @@ export function vaciarCarritoYForm() {
 		sugClientes.classList.add('hidden');
 	}
 
-	// Reset método de pago al valor por defecto si existe
+	// Exigir una selección explícita para cada nueva venta.
 	const metodo = document.getElementById('v_metodo');
 	if (metodo) {
-		metodo.value = 'efectivo_$';
+		metodo.value = '';
+		metodo.dispatchEvent(new Event('change', { bubbles: true }));
 	}
 
 	// Reset vendedor (primer opción si existe)

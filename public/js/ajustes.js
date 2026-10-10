@@ -438,6 +438,11 @@ function readForms() {
         rif: document.getElementById('e_rif')?.value.trim() || '',
         telefonos: document.getElementById('e_telefonos')?.value.trim() || '',
         ubicacion: document.getElementById('e_ubicacion')?.value.trim() || '',
+        whatsapp_numero_bot: document.getElementById('e_whatsapp_numero_bot')?.value.trim() || '',
+        whatsapp_numero_admin: document.getElementById('e_whatsapp_numero_admin')?.value.trim() || '',
+        whatsapp_session: document.getElementById('e_whatsapp_session')?.value.trim() || 'default',
+        whatsapp_ia_activa: !!document.getElementById('e_whatsapp_ia_activa')?.checked,
+        whatsapp_ia_auto_presupuesto: !!document.getElementById('e_whatsapp_ia_auto_presupuesto')?.checked,
         color_primario: document.getElementById('e_color_primario')?.value || '#2563eb',
         color_secundario: document.getElementById('e_color_secundario')?.value || '#0f172a',
         color_acento: document.getElementById('e_color_acento')?.value || '#f97316',
@@ -490,11 +495,18 @@ function readForms() {
 // Función para cargar configuración desde el servidor y llenar los formularios
 function setForms(cfg) {
     const { empresa = {}, descuentos_volumen = [], devolucion = {}, nota = {} } = cfg || {};
+    const whatsappSection = document.getElementById('aj-whatsapp-ia-section');
+    if (whatsappSection) whatsappSection.classList.toggle('hidden', empresa.whatsapp_ia_activa === false);
     if (document.getElementById('e_nombre')) document.getElementById('e_nombre').value = empresa.nombre || '';
     if (document.getElementById('e_logo')) document.getElementById('e_logo').value = empresa.logo_url || '';
     if (document.getElementById('e_rif')) document.getElementById('e_rif').value = empresa.rif || '';
     if (document.getElementById('e_telefonos')) document.getElementById('e_telefonos').value = empresa.telefonos || '';
     if (document.getElementById('e_ubicacion')) document.getElementById('e_ubicacion').value = empresa.ubicacion || '';
+    if (document.getElementById('e_whatsapp_numero_bot')) document.getElementById('e_whatsapp_numero_bot').value = empresa.whatsapp_numero_bot || '';
+    if (document.getElementById('e_whatsapp_numero_admin')) document.getElementById('e_whatsapp_numero_admin').value = empresa.whatsapp_numero_admin || '';
+    if (document.getElementById('e_whatsapp_session')) document.getElementById('e_whatsapp_session').value = empresa.whatsapp_session || 'default';
+    if (document.getElementById('e_whatsapp_ia_activa')) document.getElementById('e_whatsapp_ia_activa').checked = empresa.whatsapp_ia_activa !== false;
+    if (document.getElementById('e_whatsapp_ia_auto_presupuesto')) document.getElementById('e_whatsapp_ia_auto_presupuesto').checked = empresa.whatsapp_ia_auto_presupuesto !== false;
     if (document.getElementById('e_color_primario')) document.getElementById('e_color_primario').value = empresa.color_primario || '#2563eb';
     if (document.getElementById('e_color_secundario')) document.getElementById('e_color_secundario').value = empresa.color_secundario || '#0f172a';
     if (document.getElementById('e_color_acento')) document.getElementById('e_color_acento').value = empresa.color_acento || '#f97316';
@@ -553,6 +565,104 @@ async function loadConfig() {
     } catch (err) {
         showToast(err.message || 'Error cargando ajustes', 'error');
     }
+}
+
+let whatsappStatusTimer = null;
+
+function setWhatsappConnectionStatus(data = {}) {
+    const statusEl = document.getElementById('whatsapp_connection_status');
+    const button = document.getElementById('btn_whatsapp_vincular');
+    const sessionInput = document.getElementById('e_whatsapp_session');
+    if (!statusEl || !button) return;
+
+    if (sessionInput && data.session) sessionInput.value = data.session;
+    if (data.status === 'WORKING') {
+        statusEl.textContent = `WhatsApp conectado${data.phone ? `: +${data.phone}` : ''}`;
+        statusEl.className = 'text-[11px] text-emerald-600 mt-1 font-semibold';
+        button.textContent = 'Desvincular WhatsApp';
+        button.className = 'px-3 py-2 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700';
+        document.getElementById('whatsapp_qr_panel')?.classList.add('hidden');
+        return;
+    }
+
+    statusEl.textContent = data.status === 'SCAN_QR_CODE'
+        ? 'Esperando que escanees el código QR...'
+        : 'WhatsApp no está vinculado';
+    statusEl.className = 'text-[11px] text-amber-600 mt-1 font-semibold';
+    button.textContent = 'Vincular WhatsApp';
+    button.className = 'px-3 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700';
+}
+
+async function refreshWhatsappConnection() {
+    try {
+        const data = await apiFetchJson('/whatsapp/connection/status', { skipGlobalLoader: true });
+        setWhatsappConnectionStatus(data);
+        return data;
+    } catch (error) {
+        const statusEl = document.getElementById('whatsapp_connection_status');
+        if (statusEl) statusEl.textContent = 'No se pudo consultar la conexión';
+        return null;
+    }
+}
+
+async function loadWhatsappQr(restart = false) {
+    const panel = document.getElementById('whatsapp_qr_panel');
+    const image = document.getElementById('whatsapp_qr_image');
+    const loading = document.getElementById('whatsapp_qr_loading');
+    const reload = document.getElementById('btn_whatsapp_qr_reload');
+    if (!panel || !image || !loading) return;
+
+    panel.classList.remove('hidden');
+    image.classList.add('hidden');
+    reload?.classList.add('hidden');
+    loading.textContent = 'Generando código QR...';
+    try {
+        const refreshParam = restart ? '&refresh=1' : '';
+        const response = await fetch(`/whatsapp/connection/qr?t=${Date.now()}${refreshParam}`, { credentials: 'same-origin' });
+        if (!response.ok) throw new Error('QR no disponible todavía');
+        const blob = await response.blob();
+        const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('No se pudo leer el QR'));
+            reader.readAsDataURL(blob);
+        });
+        image.src = dataUrl;
+        image.classList.remove('hidden');
+        loading.classList.add('hidden');
+        reload?.classList.remove('hidden');
+        clearInterval(whatsappStatusTimer);
+        whatsappStatusTimer = setInterval(async () => {
+            const data = await refreshWhatsappConnection();
+            if (data?.status === 'WORKING') {
+                clearInterval(whatsappStatusTimer);
+                panel.classList.add('hidden');
+            }
+        }, 3000);
+    } catch (error) {
+        loading.textContent = 'El QR aún no está disponible. Pulsa actualizar en unos segundos.';
+        reload?.classList.remove('hidden');
+    }
+}
+
+async function setupWhatsappConnection() {
+    const section = document.getElementById('aj-whatsapp-ia-section');
+    const button = document.getElementById('btn_whatsapp_vincular');
+    const reload = document.getElementById('btn_whatsapp_qr_reload');
+    if (!button || section?.classList.contains('hidden')) return;
+    await refreshWhatsappConnection();
+    button.addEventListener('click', async () => {
+        const current = await refreshWhatsappConnection();
+        if (current?.status === 'WORKING') {
+            if (!window.confirm('¿Desvincular el WhatsApp de esta empresa?')) return;
+            await apiFetchJson('/whatsapp/connection/logout', { method: 'POST' });
+            await refreshWhatsappConnection();
+            return;
+        }
+        await apiFetchJson('/whatsapp/connection/start', { method: 'POST' });
+        await loadWhatsappQr();
+    });
+    reload?.addEventListener('click', () => loadWhatsappQr(true));
 }
 
 function renderPlanHistorial(pagos = []) {
@@ -1013,7 +1123,7 @@ function setupUI() {
 
 window.addEventListener('DOMContentLoaded', () => {
     setupUI();
-    loadConfig();
+    loadConfig().then(() => setupWhatsappConnection());
     loadPlanResumen();
 });
 

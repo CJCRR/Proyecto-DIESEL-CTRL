@@ -187,6 +187,57 @@
                 </div>
             </div>
 
+            <div id="aj-whatsapp-ia-section" class="hidden mt-5 border-t border-slate-200 pt-5">
+                <div class="mb-3">
+                    <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest">WhatsApp e IA</p>
+                    <h3 class="text-base font-black">Atención automática de esta empresa</h3>
+                    <p class="text-[11px] text-slate-500 mt-1">Estos valores solo afectan a la empresa de esta sesión.</p>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div>
+                        <label class="text-xs font-semibold text-slate-500" for="e_whatsapp_numero_bot">Número WhatsApp del bot</label>
+                        <input id="e_whatsapp_numero_bot" class="w-full p-3 border rounded-xl" inputmode="numeric" placeholder="58412XXXXXXX">
+                        <p class="mt-1 text-[11px] text-slate-400">Número comercial al que escriben los clientes.</p>
+                    </div>
+                    <div>
+                        <label class="text-xs font-semibold text-slate-500" for="e_whatsapp_numero_admin">Número para alertas</label>
+                        <input id="e_whatsapp_numero_admin" class="w-full p-3 border rounded-xl" inputmode="numeric" placeholder="58414XXXXXXX">
+                        <p class="mt-1 text-[11px] text-slate-400">Recibe avisos de consultas y pedidos de esta empresa.</p>
+                    </div>
+                    <div>
+                        <label class="text-xs font-semibold text-slate-500" for="e_whatsapp_session">Sesión asignada</label>
+                        <input id="e_whatsapp_session" class="w-full p-3 border rounded-xl bg-slate-50" placeholder="Se asigna al vincular" readonly>
+                        <p class="mt-1 text-[11px] text-slate-400">Nexa Ctrl la administra automáticamente.</p>
+                    </div>
+                </div>
+                <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <label class="flex items-start gap-3 rounded-xl border border-slate-200 p-3">
+                        <input id="e_whatsapp_ia_activa" type="checkbox" class="mt-1 h-4 w-4">
+                        <span><strong class="block text-sm">Activar asistente IA</strong><span class="text-[11px] text-slate-500">Responde y cotiza por WhatsApp para esta empresa.</span></span>
+                    </label>
+                    <label class="flex items-start gap-3 rounded-xl border border-slate-200 p-3">
+                        <input id="e_whatsapp_ia_auto_presupuesto" type="checkbox" class="mt-1 h-4 w-4">
+                        <span><strong class="block text-sm">Registrar presupuestos automáticamente</strong><span class="text-[11px] text-slate-500">Si se apaga, la IA atiende sin crear presupuestos.</span></span>
+                    </label>
+                </div>
+                <div class="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                            <p class="text-sm font-bold text-slate-800">Conexión de WhatsApp</p>
+                            <p id="whatsapp_connection_status" class="text-[11px] text-slate-500 mt-1">Comprobando conexión...</p>
+                        </div>
+                        <button id="btn_whatsapp_vincular" type="button" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-700">Vincular WhatsApp</button>
+                    </div>
+                    <div id="whatsapp_qr_panel" class="hidden mt-4 text-center rounded-xl border border-slate-200 bg-white p-4">
+                        <p class="text-sm font-bold text-slate-800">Escanea el código desde WhatsApp</p>
+                        <p class="text-[11px] text-slate-500 mt-1">WhatsApp &gt; Dispositivos vinculados &gt; Vincular dispositivo</p>
+                        <p id="whatsapp_qr_loading" class="text-xs text-slate-500 my-4">Generando código QR...</p>
+                        <img id="whatsapp_qr_image" class="hidden mx-auto mt-4 w-64 h-64 object-contain border rounded-lg" alt="Código QR para vincular WhatsApp">
+                        <button id="btn_whatsapp_qr_reload" type="button" class="hidden mt-3 text-xs text-blue-600 underline">Actualizar QR</button>
+                    </div>
+                </div>
+            </div>
+
         </section>
 
         <!-- Depósitos de inventario -->

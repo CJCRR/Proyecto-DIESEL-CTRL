@@ -1227,6 +1227,11 @@ const DEFAULT_EMPRESA = {
   color_secundario: '#0f172a',
   color_acento: '#f97316',
   permitir_anular_venta: false,
+  whatsapp_ia_activa: true,
+  whatsapp_ia_auto_presupuesto: true,
+  whatsapp_numero_bot: '',
+  whatsapp_numero_admin: '',
+  whatsapp_session: 'default',
   // Redondeo opcional de niveles de precio a múltiplos de 5
   precio_redondeo_0_5: false,
   // Umbral mínimo de precio base (USD) para aplicar el redondeo
@@ -1286,6 +1291,23 @@ function obtenerConfigGeneral(empresaId) {
   const empresa = suffix
     ? getConfigJSON(`empresa_config${suffix}`, empresaBase)
     : empresaBase;
+  if (empresaId) {
+    const whatsappRow = db.prepare(`
+      SELECT whatsapp_ia_activa, whatsapp_ia_auto_presupuesto,
+             whatsapp_numero_bot, whatsapp_numero_admin, whatsapp_session
+      FROM empresas
+      WHERE id = ?
+    `).get(empresaId);
+    if (whatsappRow) {
+      Object.assign(empresa, {
+        whatsapp_ia_activa: whatsappRow.whatsapp_ia_activa !== 0,
+        whatsapp_ia_auto_presupuesto: whatsappRow.whatsapp_ia_auto_presupuesto !== 0,
+        whatsapp_numero_bot: whatsappRow.whatsapp_numero_bot || '',
+        whatsapp_numero_admin: whatsappRow.whatsapp_numero_admin || '',
+        whatsapp_session: whatsappRow.whatsapp_session || 'default',
+      });
+    }
+  }
   const descuentos = suffix
     ? getConfigJSON(`descuentos_volumen${suffix}`, descuentosBase)
     : descuentosBase;
@@ -1332,6 +1354,15 @@ function guardarConfigGeneral(payload = {}, empresaId) {
       || empresa.permitir_anular_venta === 1
       || empresa.permitir_anular_venta === '1'
       || empresa.permitir_anular_venta === 'true',
+    whatsapp_ia_activa: empresa.whatsapp_ia_activa !== false
+      && empresa.whatsapp_ia_activa !== 0
+      && empresa.whatsapp_ia_activa !== '0',
+    whatsapp_ia_auto_presupuesto: empresa.whatsapp_ia_auto_presupuesto !== false
+      && empresa.whatsapp_ia_auto_presupuesto !== 0
+      && empresa.whatsapp_ia_auto_presupuesto !== '0',
+    whatsapp_numero_bot: (empresa.whatsapp_numero_bot || '').toString().replace(/\D/g, '').slice(0, 20),
+    whatsapp_numero_admin: (empresa.whatsapp_numero_admin || '').toString().replace(/\D/g, '').slice(0, 20),
+    whatsapp_session: (empresa.whatsapp_session || 'default').toString().trim().slice(0, 80) || 'default',
     rif: (empresa.rif || '').toString().slice(0, 120),
     telefonos: (empresa.telefonos || '').toString().slice(0, 200),
     ubicacion: (empresa.ubicacion || '').toString().slice(0, 240),
@@ -1389,6 +1420,27 @@ function guardarConfigGeneral(payload = {}, empresaId) {
   setConfig(`descuentos_volumen${suffix}`, JSON.stringify(safeDescuentos), now);
   setConfig(`devolucion_politica${suffix}`, JSON.stringify(safeDevolucion), now);
   setConfig(`nota_config${suffix}`, JSON.stringify(safeNota), now);
+
+  if (empresaId) {
+    db.prepare(`
+      UPDATE empresas
+      SET whatsapp_ia_activa = ?,
+          whatsapp_ia_auto_presupuesto = ?,
+          whatsapp_numero_bot = ?,
+          whatsapp_numero_admin = ?,
+          whatsapp_session = ?,
+          actualizado_en = ?
+      WHERE id = ?
+    `).run(
+      safeEmpresa.whatsapp_ia_activa ? 1 : 0,
+      safeEmpresa.whatsapp_ia_auto_presupuesto ? 1 : 0,
+      safeEmpresa.whatsapp_numero_bot,
+      safeEmpresa.whatsapp_numero_admin,
+      safeEmpresa.whatsapp_session,
+      now,
+      empresaId,
+    );
+  }
 
   return {
     ok: true,

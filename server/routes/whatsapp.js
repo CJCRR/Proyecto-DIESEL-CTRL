@@ -7,8 +7,16 @@
 
 const crypto = require('crypto');
 const express = require('express');
+const db = require('../db');
 const { handleMessage } = require('../services/whatsappService');
 const logger = require('../services/logger');
+const { requireAuth } = require('./auth');
+const {
+    pauseChat,
+    resumeChat,
+    isPaused,
+    consumeBotOutgoingMessage,
+} = require('../services/whatsappChatPauseService');
 
 const router = express.Router();
 const SERVER_BOOT_TIME = Math.floor(Date.now() / 1000);
@@ -86,10 +94,203 @@ function isExcludedWahaNumber(from) {
     });
 }
 
-function queueReply(from, text, origin) {
-    handleMessage(from, text).catch((error) => {
+function normalizeWhatsappNumber(value) {
+    return String(value || '').replace(/\D/g, '');
+}
+
+function getWahaBaseUrl() {
+    return String(process.env.WAHA_BASE_URL || 'http://127.0.0.1:3001').replace(/\/$/, '');
+}
+
+function getWahaHeaders() {
+    const apiKey = String(process.env.WAHA_API_KEY || '').trim();
+    return apiKey ? { 'X-Api-Key': apiKey } : {};
+}
+
+function getManagedWhatsappSession(req) {
+    const empresaId = Number(req.usuario && req.usuario.empresa_id);
+    if (!Number.isInteger(empresaId) || empresaId <= 0) {
+        const error = new Error('La sesión no tiene una empresa válida');
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const empresa = db.prepare(`
+        SELECT id, whatsapp_session, whatsapp_numero_bot
+        FROM empresas
+        WHERE id = ? AND COALESCE(estado, 'activa') = 'activa'
+    `).get(empresaId);
+    if (!empresa) {
+        const error = new Error('Empresa no encontrada');
+        error.statusCode = 404;
+        throw error;
+    }
+
+    let session = String(empresa.whatsapp_session || '').trim();
+    if (!session || session === 'default') {
+        session = `empresa_${empresaId}`;
+        db.prepare('UPDATE empresas SET whatsapp_session = ? WHERE id = ?').run(session, empresaId);
+    }
+
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(session)) {
+        const error = new Error('La sesión de WhatsApp tiene un nombre inválido');
+        error.statusCode = 400;
+        throw error;
+    }
+
+    return { empresaId, session, numeroBot: empresa.whatsapp_numero_bot || '' };
+}
+
+async function wahaRequest(path, options = {}) {
+    const response = await fetch(`${getWahaBaseUrl()}${path}`, {
+        ...options,
+        headers: {
+            ...getWahaHeaders(),
+            ...(options.headers || {}),
+        },
+    });
+    return response;
+}
+
+async function ensureWahaSession(session, { restart = false } = {}) {
+    const createResponse = await wahaRequest('/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: session }),
+    });
+    if (!createResponse.ok && createResponse.status !== 422) {
+        const details = await createResponse.text().catch(() => '');
+        throw new Error(`No se pudo crear la sesión WAHA (${createResponse.status}) ${details}`.trim());
+    }
+
+    const statusResponse = await wahaRequest(`/api/sessions/${encodeURIComponent(session)}`);
+    if (statusResponse.ok) {
+        const current = await statusResponse.json();
+        if (restart || current.status === 'FAILED') {
+            const stopResponse = await wahaRequest(`/api/sessions/${encodeURIComponent(session)}/stop`, {
+                method: 'POST',
+            });
+            if (!stopResponse.ok && stopResponse.status !== 404) {
+                const details = await stopResponse.text().catch(() => '');
+                throw new Error(`No se pudo reiniciar la sesión WAHA (${stopResponse.status}) ${details}`.trim());
+            }
+        }
+    }
+
+    const startResponse = await wahaRequest(`/api/sessions/${encodeURIComponent(session)}/start`, {
+        method: 'POST',
+    });
+    if (!startResponse.ok && ![409, 422].includes(startResponse.status)) {
+        const details = await startResponse.text().catch(() => '');
+        throw new Error(`No se pudo iniciar la sesión WAHA (${startResponse.status}) ${details}`.trim());
+    }
+}
+
+router.get('/connection/status', requireAuth, async (req, res) => {
+    try {
+        const connection = getManagedWhatsappSession(req);
+        const response = await wahaRequest(`/api/sessions/${encodeURIComponent(connection.session)}`);
+        if (response.status === 404) {
+            return res.json({ status: 'STOPPED', phone: null, session: connection.session });
+        }
+        if (!response.ok) {
+            return res.status(502).json({ error: 'No se pudo consultar el estado de WhatsApp' });
+        }
+
+        const data = await response.json();
+        const me = data.me && (data.me.id || data.me.user || data.me.number);
+        return res.json({
+            status: data.status || 'STOPPED',
+            phone: me ? String(me).split('@')[0] : null,
+            session: connection.session,
+            numeroBot: connection.numeroBot,
+        });
+    } catch (error) {
+        logger.error('whatsapp/connection/status: error', { message: error.message });
+        return res.status(error.statusCode || 502).json({ error: error.message || 'No se pudo consultar WhatsApp' });
+    }
+});
+
+router.post('/connection/start', requireAuth, async (req, res) => {
+    try {
+        const connection = getManagedWhatsappSession(req);
+        await ensureWahaSession(connection.session);
+        return res.json({ ok: true, session: connection.session });
+    } catch (error) {
+        logger.error('whatsapp/connection/start: error', { message: error.message });
+        return res.status(error.statusCode || 502).json({ error: error.message || 'No se pudo iniciar WhatsApp' });
+    }
+});
+
+router.get('/connection/qr', requireAuth, async (req, res) => {
+    try {
+        const connection = getManagedWhatsappSession(req);
+        await ensureWahaSession(connection.session, {
+            restart: req.query.refresh === '1',
+        });
+        const response = await wahaRequest(`/api/${encodeURIComponent(connection.session)}/auth/qr`);
+        if (!response.ok) {
+            return res.status(409).json({ error: 'El QR todavía no está disponible. Intenta de nuevo en unos segundos.' });
+        }
+        res.setHeader('Content-Type', response.headers.get('content-type') || 'image/png');
+        return res.send(Buffer.from(await response.arrayBuffer()));
+    } catch (error) {
+        logger.error('whatsapp/connection/qr: error', { message: error.message });
+        return res.status(error.statusCode || 502).json({ error: error.message || 'No se pudo generar el QR' });
+    }
+});
+
+router.post('/connection/logout', requireAuth, async (req, res) => {
+    try {
+        const connection = getManagedWhatsappSession(req);
+        const response = await wahaRequest(`/api/sessions/${encodeURIComponent(connection.session)}/logout`, { method: 'POST' });
+        if (!response.ok && response.status !== 404) {
+            return res.status(502).json({ error: 'No se pudo desvincular WhatsApp' });
+        }
+        return res.json({ ok: true, session: connection.session });
+    } catch (error) {
+        logger.error('whatsapp/connection/logout: error', { message: error.message });
+        return res.status(error.statusCode || 502).json({ error: error.message || 'No se pudo desvincular WhatsApp' });
+    }
+});
+
+function resolveWahaEmpresa(body, message) {
+    const toPhone = normalizeWhatsappNumber(message && message.to);
+    const sessionName = String(body && body.session || 'default').trim() || 'default';
+    let empresa = null;
+
+    if (toPhone) {
+        empresa = db.prepare(`
+            SELECT * FROM empresas
+            WHERE REPLACE(REPLACE(REPLACE(COALESCE(whatsapp_numero_bot, ''), '+', ''), '-', ''), ' ', '') = ?
+              AND COALESCE(estado, 'activa') = 'activa'
+            LIMIT 1
+        `).get(toPhone);
+    }
+
+    if (!empresa && sessionName) {
+        empresa = db.prepare(`
+            SELECT * FROM empresas
+            WHERE COALESCE(whatsapp_session, 'default') = ?
+              AND COALESCE(estado, 'activa') = 'activa'
+            ORDER BY id ASC
+            LIMIT 1
+        `).get(sessionName);
+    }
+
+    if (!empresa) {
+        const defaultId = Number(process.env.WHATSAPP_EMPRESA_ID) || 1;
+        empresa = db.prepare('SELECT * FROM empresas WHERE id = ?').get(defaultId);
+    }
+
+    return empresa;
+}
+
+function queueReply(from, text, origin, empresa) {
+    handleMessage(from, text, empresa).catch((error) => {
         logger.error(`whatsapp/${origin}: error en handleMessage`, {
             from,
+            empresaId: empresa && empresa.id,
             message: error.message,
             stack: error.stack,
         });
@@ -192,7 +393,34 @@ router.post('/waha', (req, res) => {
         }
 
         const message = body.payload;
+        const empresa = resolveWahaEmpresa(body, message);
+        if (!empresa) {
+            logger.warn('whatsapp/waha: no se encontró empresa para el mensaje');
+            return;
+        }
+
         if (message.fromMe) {
+            const clienteChat = String(message.to || message.chatId || '').trim();
+            const textoVendedor = String(message.body || '').trim();
+            if (!clienteChat) return;
+
+            if (consumeBotOutgoingMessage(clienteChat, empresa.id, textoVendedor)) {
+                return;
+            }
+
+            if (/^#(?:bot\s+on|activar)$/i.test(textoVendedor)) {
+                resumeChat(clienteChat, empresa.id);
+                logger.info('whatsapp/waha: bot reactivado manualmente', {
+                    empresaId: empresa.id,
+                    chatId: clienteChat,
+                });
+            } else {
+                pauseChat(clienteChat, empresa.id);
+                logger.info('whatsapp/waha: intervención humana; bot pausado', {
+                    empresaId: empresa.id,
+                    chatId: clienteChat,
+                });
+            }
             return;
         }
 
@@ -231,7 +459,15 @@ router.post('/waha', (req, res) => {
             return;
         }
 
-        queueReply(from, text, 'waha');
+        if (isPaused(from, empresa.id)) {
+            logger.info('whatsapp/waha: chat pausado por atención humana', {
+                empresaId: empresa.id,
+                from,
+            });
+            return;
+        }
+
+        queueReply(from, text, 'waha', empresa);
     } catch (error) {
         logger.error('whatsapp/waha: error procesando payload', {
             message: error.message,

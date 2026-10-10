@@ -1216,6 +1216,32 @@ const migrations = [
         db.prepare("ALTER TABLE usuarios ADD COLUMN permisos_modulos TEXT").run();
       }
     }
+  },
+  {
+    id: '033_whatsapp_empresa_config',
+    up: () => {
+      if (!columnExists('empresas', 'whatsapp_ia_activa')) {
+        db.prepare('ALTER TABLE empresas ADD COLUMN whatsapp_ia_activa INTEGER DEFAULT 1').run();
+      }
+      if (!columnExists('empresas', 'whatsapp_ia_auto_presupuesto')) {
+        db.prepare('ALTER TABLE empresas ADD COLUMN whatsapp_ia_auto_presupuesto INTEGER DEFAULT 1').run();
+      }
+      if (!columnExists('empresas', 'whatsapp_numero_bot')) {
+        db.prepare('ALTER TABLE empresas ADD COLUMN whatsapp_numero_bot TEXT').run();
+      }
+      if (!columnExists('empresas', 'whatsapp_numero_admin')) {
+        db.prepare('ALTER TABLE empresas ADD COLUMN whatsapp_numero_admin TEXT').run();
+      }
+      if (!columnExists('empresas', 'whatsapp_session')) {
+        db.prepare("ALTER TABLE empresas ADD COLUMN whatsapp_session TEXT DEFAULT 'default'").run();
+      }
+      if (!indexExists('idx_empresas_whatsapp_bot')) {
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_empresas_whatsapp_bot ON empresas (whatsapp_numero_bot)').run();
+      }
+      if (!indexExists('idx_empresas_whatsapp_session')) {
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_empresas_whatsapp_session ON empresas (whatsapp_session)').run();
+      }
+    }
   }
 ];
 

@@ -25,6 +25,8 @@ services:
       - SQL_VERBOSE=false
       - NODE_ENV=production
     volumes:
+      # Montar el código del servidor para que el contenedor use los cambios locales
+      - ./server:/app/server
       # Montar la base SQLite viva para que el bot use el mismo catalogo del host
       - ./database.sqlite:/app/database.sqlite
       # Persistencia de base de datos y backups en el host

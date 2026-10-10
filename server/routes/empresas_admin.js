@@ -42,6 +42,8 @@ function attachEmpresaFlags(empresa) {
   return {
     ...rest,
     permitir_anular_venta: parseToggleValue(empresaConfig.permitir_anular_venta) === true,
+    whatsapp_ia_activa: empresa.whatsapp_ia_activa !== 0,
+    whatsapp_ia_auto_presupuesto: empresa.whatsapp_ia_auto_presupuesto !== 0,
   };
 }
 
@@ -327,6 +329,7 @@ router.get('/', requireAuth, requireRole('superadmin'), (req, res) => {
 
     let sql = `SELECT e.id, e.nombre, e.codigo, e.estado, e.plan, e.monto_mensual, e.fecha_alta, e.fecha_corte, e.dias_gracia,
       e.ultimo_pago_en, e.proximo_cobro, e.nota_interna, e.rif, e.telefono, e.direccion,
+      e.whatsapp_ia_activa, e.whatsapp_ia_auto_presupuesto,
       cfg.valor AS empresa_config_raw
       FROM empresas e
       LEFT JOIN config cfg ON cfg.clave = ('empresa_config:empresa:' || e.id)`;
@@ -552,6 +555,8 @@ router.patch('/:id', requireAuth, requireRole('superadmin'), (req, res) => {
     proximo_cobro,
     nota_interna,
     permitir_anular_venta,
+    whatsapp_ia_activa,
+    whatsapp_ia_auto_presupuesto,
     registrar_pago_licencia,
     referencia_pago,
     descripcion_pago,
@@ -568,6 +573,19 @@ router.patch('/:id', requireAuth, requireRole('superadmin'), (req, res) => {
       : undefined;
     if (permitir_anular_venta !== undefined && permitirAnularVenta === null) {
       return res.status(400).json({ error: 'permitir_anular_venta debe ser booleano' });
+    }
+
+    const whatsappIaActiva = whatsapp_ia_activa !== undefined
+      ? parseToggleValue(whatsapp_ia_activa)
+      : undefined;
+    const whatsappIaAutoPresupuesto = whatsapp_ia_auto_presupuesto !== undefined
+      ? parseToggleValue(whatsapp_ia_auto_presupuesto)
+      : undefined;
+    if (whatsapp_ia_activa !== undefined && whatsappIaActiva === null) {
+      return res.status(400).json({ error: 'whatsapp_ia_activa debe ser booleano' });
+    }
+    if (whatsapp_ia_auto_presupuesto !== undefined && whatsappIaAutoPresupuesto === null) {
+      return res.status(400).json({ error: 'whatsapp_ia_auto_presupuesto debe ser booleano' });
     }
 
     const updates = [];
@@ -631,6 +649,16 @@ router.patch('/:id', requireAuth, requireRole('superadmin'), (req, res) => {
       params.push(nota_interna || null);
     }
 
+    if (whatsappIaActiva !== undefined) {
+      updates.push('whatsapp_ia_activa = ?');
+      params.push(whatsappIaActiva ? 1 : 0);
+    }
+
+    if (whatsappIaAutoPresupuesto !== undefined) {
+      updates.push('whatsapp_ia_auto_presupuesto = ?');
+      params.push(whatsappIaAutoPresupuesto ? 1 : 0);
+    }
+
     if (updates.length === 0 && permitir_anular_venta === undefined) {
       return res.status(400).json({ error: 'No hay campos para actualizar' });
     }
@@ -661,6 +689,7 @@ router.patch('/:id', requireAuth, requireRole('superadmin'), (req, res) => {
     const empresaActualizada = attachEmpresaFlags(db.prepare(`
       SELECT e.id, e.nombre, e.codigo, e.estado, e.plan, e.monto_mensual, e.fecha_alta, e.fecha_corte, e.dias_gracia,
         e.ultimo_pago_en, e.proximo_cobro, e.nota_interna, e.rif, e.telefono, e.direccion,
+        e.whatsapp_ia_activa, e.whatsapp_ia_auto_presupuesto,
         cfg.valor AS empresa_config_raw
       FROM empresas e
       LEFT JOIN config cfg ON cfg.clave = ('empresa_config:empresa:' || e.id)

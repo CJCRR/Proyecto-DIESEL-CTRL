@@ -62,4 +62,42 @@ describe('Rutas HTTP /admin/empresas (panel master)', () => {
     expect(empresaLocal).toBeDefined();
     expect(empresaLocal.permitir_anular_venta).toBe(true);
   });
+
+  test('PATCH /admin/empresas/:id actualiza los switches de WhatsApp e IA', async () => {
+    const app = buildApp();
+    const { token } = createTestUserAndToken({ rol: 'superadmin', empresaId: null });
+
+    const patchRes = await request(app)
+      .patch('/admin/empresas/1')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ whatsapp_ia_activa: false, whatsapp_ia_auto_presupuesto: false });
+
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.empresa).toMatchObject({
+      whatsapp_ia_activa: false,
+      whatsapp_ia_auto_presupuesto: false,
+    });
+
+    const listRes = await request(app)
+      .get('/admin/empresas')
+      .set('Authorization', `Bearer ${token}`);
+    const empresaLocal = listRes.body.find((empresa) => Number(empresa.id) === 1);
+    expect(empresaLocal).toMatchObject({
+      whatsapp_ia_activa: false,
+      whatsapp_ia_auto_presupuesto: false,
+    });
+  });
+
+  test('PATCH /admin/empresas/:id rechaza switches WhatsApp no booleanos', async () => {
+    const app = buildApp();
+    const { token } = createTestUserAndToken({ rol: 'superadmin', empresaId: null });
+
+    const res = await request(app)
+      .patch('/admin/empresas/1')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ whatsapp_ia_activa: 'quizas' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('whatsapp_ia_activa');
+  });
 });

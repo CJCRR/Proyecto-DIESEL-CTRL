@@ -17,6 +17,10 @@ jest.mock('../services/whatsappService', () => ({
 
 const whatsappRoutes = require(path.join('..', 'routes', 'whatsapp'));
 const { handleMessage } = require(path.join('..', 'services', 'whatsappService'));
+const {
+  markBotOutgoingMessage,
+  clearForTests: clearChatPauseState,
+} = require(path.join('..', 'services', 'whatsappChatPauseService'));
 
 function buildApp() {
   const app = express();
@@ -37,6 +41,7 @@ describe('Rutas HTTP /whatsapp', () => {
     if (typeof whatsappRoutes._clearRecentWahaMessageIdsForTests === 'function') {
       whatsappRoutes._clearRecentWahaMessageIdsForTests();
     }
+    clearChatPauseState();
     jest.clearAllMocks();
   });
 
@@ -104,7 +109,7 @@ describe('Rutas HTTP /whatsapp', () => {
 
     expect(res.status).toBe(200);
     expect(handleMessage).toHaveBeenCalledTimes(1);
-    expect(handleMessage).toHaveBeenCalledWith('584121234567', 'precio filtro de aceite');
+    expect(handleMessage.mock.calls[0].slice(0, 2)).toEqual(['584121234567', 'precio filtro de aceite']);
   });
 
   test('POST /whatsapp/waha procesa mensajes entrantes de WAHA', async () => {
@@ -125,7 +130,7 @@ describe('Rutas HTTP /whatsapp', () => {
 
     expect(res.status).toBe(200);
     expect(handleMessage).toHaveBeenCalledTimes(1);
-    expect(handleMessage).toHaveBeenCalledWith('584121234567@c.us', 'hay filtro fleetguard');
+    expect(handleMessage.mock.calls[0].slice(0, 2)).toEqual(['584121234567@c.us', 'hay filtro fleetguard']);
   });
 
   test('POST /whatsapp/waha valida HMAC cuando se configura clave', async () => {
@@ -218,5 +223,56 @@ describe('Rutas HTTP /whatsapp', () => {
 
     expect(res.status).toBe(200);
     expect(handleMessage).not.toHaveBeenCalled();
+  });
+
+  test('POST /whatsapp/waha pausa el chat cuando interviene un vendedor y permite reactivarlo', async () => {
+    const app = buildApp();
+    const customer = '584121234567@c.us';
+
+    await request(app).post('/whatsapp/waha').send({
+      event: 'message',
+      session: 'default',
+      payload: { id: 'human-1', from: '584249334655@c.us', to: customer, fromMe: true, body: 'Hola, te atiendo yo' },
+    });
+    await request(app).post('/whatsapp/waha').send({
+      event: 'message',
+      session: 'default',
+      payload: { id: 'customer-paused', from: customer, fromMe: false, body: '¿Cuánto sería en Bs?' },
+    });
+
+    expect(handleMessage).not.toHaveBeenCalled();
+
+    await request(app).post('/whatsapp/waha').send({
+      event: 'message',
+      session: 'default',
+      payload: { id: 'human-on', from: '584249334655@c.us', to: customer, fromMe: true, body: '#bot on' },
+    });
+    await request(app).post('/whatsapp/waha').send({
+      event: 'message',
+      session: 'default',
+      payload: { id: 'customer-resumed', from: customer, fromMe: false, body: '¿Tienen filtro?' },
+    });
+
+    expect(handleMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test('POST /whatsapp/waha no pausa el chat por un mensaje enviado por el bot', async () => {
+    const app = buildApp();
+    const customer = '584121234567@c.us';
+    const automaticReply = 'Respuesta automática de prueba';
+    markBotOutgoingMessage(customer, 1, automaticReply);
+
+    await request(app).post('/whatsapp/waha').send({
+      event: 'message',
+      session: 'default',
+      payload: { id: 'bot-outgoing', from: '584249334655@c.us', to: customer, fromMe: true, body: automaticReply },
+    });
+    await request(app).post('/whatsapp/waha').send({
+      event: 'message',
+      session: 'default',
+      payload: { id: 'customer-after-bot', from: customer, fromMe: false, body: 'Gracias' },
+    });
+
+    expect(handleMessage).toHaveBeenCalledTimes(1);
   });
 });

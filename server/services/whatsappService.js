@@ -8,6 +8,7 @@ const db = require('../db');
 const { obtenerTasaBcv, obtenerConfigGeneral } = require('./ajustesService');
 const logger = require('./logger');
 const { procesarMensajeConIA } = require('./aiService');
+const { markBotOutgoingMessage } = require('./whatsappChatPauseService');
 
 const empresaIdRaw = process.env.WHATSAPP_EMPRESA_ID
     ? parseInt(process.env.WHATSAPP_EMPRESA_ID, 10)
@@ -63,8 +64,9 @@ function redondearA0o5(valor) {
     return resultado * signo;
 }
 
-function getPriceLevelsConfig() {
-    const config = obtenerConfigGeneral(empresaId);
+function getPriceLevelsConfig(empresaContext = null) {
+    const contextEmpresaId = empresaContext && empresaContext.id ? Number(empresaContext.id) : empresaId;
+    const config = obtenerConfigGeneral(contextEmpresaId);
     const empresa = config && config.empresa ? config.empresa : {};
     const levels = [
         { key: '1', nombre: empresa.precio1_nombre, pct: empresa.precio1_pct },
@@ -104,10 +106,11 @@ function shouldQuoteBaseUsd(text) {
     return BASE_USD_KEYWORDS_RE.test(normalize(text || ''));
 }
 
-function buildQuoteContext(text) {
-    const tasaInfo = obtenerTasaBcv(empresaId);
+function buildQuoteContext(text, empresaContext = null) {
+    const contextEmpresaId = empresaContext && empresaContext.id ? Number(empresaContext.id) : empresaId;
+    const tasaInfo = obtenerTasaBcv(contextEmpresaId);
     const rate = Number(tasaInfo && tasaInfo.tasa_bcv) || 1;
-    const priceConfig = getPriceLevelsConfig();
+    const priceConfig = getPriceLevelsConfig(empresaContext);
 
     return {
         wantsBaseUsd: shouldQuoteBaseUsd(text),
@@ -254,11 +257,13 @@ function getMetaConfig() {
     };
 }
 
-function getWahaConfig() {
+function getWahaConfig(empresaContext = null) {
     return {
         apiKey: process.env.WAHA_API_KEY || '',
         baseUrl: process.env.WAHA_BASE_URL || 'http://127.0.0.1:3001',
-        session: process.env.WAHA_SESSION || 'default',
+        session: (empresaContext && empresaContext.whatsapp_session)
+            || process.env.WAHA_SESSION
+            || 'default',
     };
 }
 
@@ -330,8 +335,8 @@ async function sendMessageViaMeta(to, text) {
     }
 }
 
-async function sendMessageViaWaha(to, text) {
-    const { apiKey, baseUrl, session } = getWahaConfig();
+async function sendMessageViaWaha(to, text, empresaContext = null) {
+    const { apiKey, baseUrl, session } = getWahaConfig(empresaContext);
     const chatId = normalizeWahaChatId(to);
 
     if (!chatId) {
@@ -371,9 +376,11 @@ async function sendMessageViaWaha(to, text) {
     }
 }
 
-async function sendMessage(to, text) {
+async function sendMessage(to, text, empresaContext = null) {
+    const contextEmpresaId = empresaContext && empresaContext.id ? Number(empresaContext.id) : empresaId;
     if (getProvider() === 'waha') {
-        return sendMessageViaWaha(to, text);
+        markBotOutgoingMessage(to, contextEmpresaId, text);
+        return sendMessageViaWaha(to, text, empresaContext);
     }
 
     return sendMessageViaMeta(to, text);
@@ -400,7 +407,7 @@ function buildNormalizedSqlExpr(field) {
     return `lower(${expr})`;
 }
 
-function buscarProductos(termino) {
+function buscarProductos(termino, empresaContext = null) {
     try {
         const tokens = buildSearchTokens(termino);
         if (!tokens.length) {
@@ -409,6 +416,7 @@ function buscarProductos(termino) {
 
         const codigoExpr = buildNormalizedSqlExpr('p.codigo');
         const descripcionExpr = buildNormalizedSqlExpr('p.descripcion');
+        const contextEmpresaId = empresaContext && empresaContext.id ? Number(empresaContext.id) : empresaId;
         const tokenConditions = tokens
             .map(() => `(${codigoExpr} LIKE ? OR ${descripcionExpr} LIKE ?)`)
             .join(' AND ');
@@ -422,7 +430,7 @@ function buscarProductos(termino) {
             FROM productos p
             WHERE p.activo = 1
               AND ${tokenConditions}
-              ${empresaId ? 'AND p.empresa_id = ?' : ''}
+              ${contextEmpresaId ? 'AND p.empresa_id = ?' : ''}
             ORDER BY CASE WHEN COALESCE((
                        SELECT SUM(sd.cantidad)
                        FROM stock_por_deposito sd
@@ -437,8 +445,8 @@ function buscarProductos(termino) {
             const like = `%${token}%`;
             params.push(like, like);
         }
-        if (empresaId) {
-            params.push(empresaId);
+        if (contextEmpresaId) {
+            params.push(contextEmpresaId);
         }
         return db.prepare(sql).all(...params);
     } catch (error) {
@@ -527,29 +535,29 @@ function replyHelp() {
     );
 }
 
-async function replyPrice(query, originalText) {
+async function replyPrice(query, originalText, empresaContext = null) {
     if (!query) {
         return 'Escríbeme el nombre o código del repuesto y te paso el precio.';
     }
 
-    const productos = buscarProductos(query);
+    const productos = buscarProductos(query, empresaContext);
     if (!productos.length) {
         return `No vi *${query}* en el catálogo. Pásame el código o una descripción más corta.`;
     }
 
-    const quoteContext = buildQuoteContext(originalText);
+    const quoteContext = buildQuoteContext(originalText, empresaContext);
     const lines = productos.map((producto) => buildPriceLine(producto, quoteProduct(producto, quoteContext)));
     const footer = `\n\nTasa BCV: ${formatBs(quoteContext.rate)}`;
 
     return `Resultados para *${query}*:\n\n${lines.join('\n\n')}${footer}`;
 }
 
-async function replyStock(query) {
+async function replyStock(query, empresaContext = null) {
     if (!query) {
         return 'Dime el repuesto y te digo si hay. Ejemplo: _stock filtro FF5421_.';
     }
 
-    const productos = buscarProductos(query);
+    const productos = buscarProductos(query, empresaContext);
     if (!productos.length) {
         return `No encontré *${query}* en el catálogo.`;
     }
@@ -561,18 +569,18 @@ async function replyStock(query) {
     return `Para *${query}* tengo esto:\n\n${lines.join('\n\n')}`;
 }
 
-async function replyOrder(query, originalText) {
+async function replyOrder(query, originalText, empresaContext = null) {
     if (!query) {
         return 'Pásame el nombre o código del repuesto para ayudarte con el pedido.';
     }
 
-    const productos = buscarProductos(query);
+    const productos = buscarProductos(query, empresaContext);
     if (!productos.length) {
         return `No conseguí *${query}*. Envíame el código o una descripción más precisa.`;
     }
 
     const producto = productos[0];
-    const quoteContext = buildQuoteContext(originalText);
+    const quoteContext = buildQuoteContext(originalText, empresaContext);
     const quote = quoteProduct(producto, quoteContext);
     const priceText = !quote.baseUsd
         ? 'Precio por confirmar'
@@ -608,13 +616,13 @@ function isContextualPriceFollowUp(text) {
     return CONTEXTUAL_PRICE_FOLLOW_UP_RE.test(normalize(text || ''));
 }
 
-function shouldTreatUnknownAsDirectPriceQuery(text) {
+function shouldTreatUnknownAsDirectPriceQuery(text, empresaContext = null) {
     const normalized = normalize(text || '');
     if (!normalized || NON_PRODUCT_MESSAGES_RE.test(normalized) || isContextualPriceFollowUp(normalized)) {
         return false;
     }
 
-    return buscarProductos(text).length > 0;
+    return buscarProductos(text, empresaContext).length > 0;
 }
 
 function resolveQueryFromContext(from, intent, query, text) {
@@ -638,7 +646,7 @@ function resolveQueryFromContext(from, intent, query, text) {
     return normalizedQuery;
 }
 
-async function buildReply(from, text) {
+async function buildReply(from, text, empresaContext = null) {
     const { intent, query } = detectIntent(text);
     const effectiveQuery = resolveQueryFromContext(from, intent, query, text);
 
@@ -651,42 +659,51 @@ async function buildReply(from, text) {
             if (effectiveQuery) {
                 rememberRecentQuery(from, effectiveQuery);
             }
-            return replyPrice(effectiveQuery, text);
+            return replyPrice(effectiveQuery, text, empresaContext);
         case INTENT.STOCK:
             if (effectiveQuery) {
                 rememberRecentQuery(from, effectiveQuery);
             }
-            return replyStock(effectiveQuery);
+            return replyStock(effectiveQuery, empresaContext);
         case INTENT.ORDER:
             if (effectiveQuery) {
                 rememberRecentQuery(from, effectiveQuery);
             }
-            return replyOrder(effectiveQuery, text);
+            return replyOrder(effectiveQuery, text, empresaContext);
         case INTENT.HELP:
             return replyHelp();
         default:
             if (effectiveQuery && isContextualPriceFollowUp(text)) {
                 rememberRecentQuery(from, effectiveQuery);
-                return replyPrice(effectiveQuery, text);
+                return replyPrice(effectiveQuery, text, empresaContext);
             }
 
-            if (shouldTreatUnknownAsDirectPriceQuery(text)) {
+            if (shouldTreatUnknownAsDirectPriceQuery(text, empresaContext)) {
                 const directQuery = String(text || '').trim();
                 rememberRecentQuery(from, directQuery);
-                return replyPrice(directQuery, text);
+                return replyPrice(directQuery, text, empresaContext);
             }
 
             return replyUnknown(text);
     }
 }
 
-async function handleMessage(from, text) {
+async function handleMessage(from, text, empresaContext = null) {
     try {
+        const activeEmpresaId = empresaContext && empresaContext.id
+            ? Number(empresaContext.id)
+            : empresaId;
+        const empresaConfig = obtenerConfigGeneral(activeEmpresaId).empresa || {};
+        if (empresaConfig.whatsapp_ia_activa === false || empresaConfig.whatsapp_ia_activa === 0) {
+            logger.info('whatsappService: IA desactivada para empresa', { empresaId: activeEmpresaId });
+            return;
+        }
+
         let reply;
         let productosConsultados = [];
 
         if (String(process.env.GEMINI_API_KEY || '').trim()) {
-            const resultadoIA = await procesarMensajeConIA(from, text);
+            const resultadoIA = await procesarMensajeConIA(from, text, empresaContext);
             if (resultadoIA && resultadoIA.respuestaTexto) {
                 reply = resultadoIA.respuestaTexto;
                 productosConsultados = Array.isArray(resultadoIA.productosConsultados)
@@ -696,17 +713,23 @@ async function handleMessage(from, text) {
         }
 
         if (!reply) {
-            reply = await buildReply(from, text);
+            reply = await buildReply(from, text, empresaContext);
         }
 
-        await sendMessage(from, reply);
+        await sendMessage(from, reply, empresaContext);
 
-        const adminNumber = String(process.env.ADMIN_WHATSAPP_NUMBER || '').trim();
+        const adminNumber = String(
+            (empresaContext && empresaContext.whatsapp_numero_admin)
+            || empresaConfig.whatsapp_numero_admin
+            || process.env.ADMIN_WHATSAPP_NUMBER
+            || '',
+        ).trim();
         const adminLid = String(process.env.ADMIN_WHATSAPP_LID || '').trim().toLowerCase();
         const senderId = String(from || '').trim().toLowerCase();
         const sameSender = normalizeWhatsappPhone(from) === normalizeWhatsappPhone(adminNumber)
             || (adminLid && senderId === adminLid);
-        if (adminNumber && !sameSender) {
+        const pedidoApartado = productosConsultados.some((product) => product && product.confirmacion_orden);
+        if (adminNumber && !sameSender && !pedidoApartado) {
             const piecesInfo = productosConsultados.length > 0
                 ? `\nPiezas consultadas: ${productosConsultados
                     .map((product) => product.descripcion || product.codigo)
@@ -718,7 +741,8 @@ async function handleMessage(from, text) {
                     `Nueva consulta en ${getBotName()}\n` +
                     `Cliente: ${from}\n` +
                     `Mensaje: "${String(text || '').slice(0, 300)}"` +
-                    piecesInfo);
+                    piecesInfo,
+                    empresaContext);
             } catch (adminError) {
                 logger.error('whatsappService: error enviando alerta al administrador', {
                     message: adminError.message,
@@ -733,13 +757,13 @@ async function handleMessage(from, text) {
         });
 
         try {
-            await sendMessage(from, await buildReply(from, text));
+            await sendMessage(from, await buildReply(from, text, empresaContext), empresaContext);
         } catch (fallbackError) {
             logger.error('whatsappService: error en fallback', {
                 message: fallbackError.message,
                 stack: fallbackError.stack,
             });
-            await sendMessage(from, 'Ocurrio un error procesando tu solicitud. Por favor intenta de nuevo en unos momentos.');
+            await sendMessage(from, 'Ocurrio un error procesando tu solicitud. Por favor intenta de nuevo en unos momentos.', empresaContext);
         }
     }
 }

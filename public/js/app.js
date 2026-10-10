@@ -880,6 +880,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Toggle UI para ventas a crédito (acordeón por método o checkbox)
     const selMetodo = document.getElementById('v_metodo');
+    const metodoWrapper = document.getElementById('v-metodo-wrapper');
     const inputRef = document.getElementById('v_ref');
     const panelCredito = document.getElementById('panel-credito');
     const syncCreditoUI = () => {
@@ -893,9 +894,18 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
     if (selMetodo) {
-        selMetodo.addEventListener('change', syncCreditoUI);
+        const syncMetodoAlertState = () => {
+            if (metodoWrapper) {
+                metodoWrapper.dataset.alert = selMetodo.value ? 'off' : 'on';
+            }
+        };
+        selMetodo.addEventListener('change', () => {
+            syncCreditoUI();
+            syncMetodoAlertState();
+        });
         // Select personalizado para método de pago
         initCustomSelect('v_metodo');
+        syncMetodoAlertState();
     }
     syncCreditoUI();
     window.syncCreditoUI = syncCreditoUI;

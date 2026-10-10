@@ -851,6 +851,8 @@ function renderEmpresas() {
     const esTrial = e.plan && String(e.plan).toUpperCase().startsWith('TRIAL');
     const esLocal = e.id === 1 || e.codigo === 'LOCAL';
     const permitirAnularVenta = !!e.permitir_anular_venta;
+    const whatsappIaActiva = e.whatsapp_ia_activa !== false;
+    const whatsappIaAutoPresupuesto = e.whatsapp_ia_auto_presupuesto !== false;
     const planBase = (e.plan || '—') + (e.monto_mensual ? ` / $${formatNumber(e.monto_mensual, 2)}` : '');
     const planTexto = esTrial ? `${planBase} · TRIAL` : planBase;
     const textoGracia = `${e.dias_gracia || 0} días de gracia`;
@@ -894,6 +896,18 @@ function renderEmpresas() {
         tone: permitirAnularVenta ? 'rose' : 'slate',
         onClick: `window.__toggleAnularVenta(${e.id}, ${permitirAnularVenta ? 'false' : 'true'})`,
       }),
+      renderActionButton({
+        label: whatsappIaActiva ? 'IA WhatsApp ON' : 'IA WhatsApp OFF',
+        icon: whatsappIaActiva ? 'fa-toggle-on' : 'fa-toggle-off',
+        tone: whatsappIaActiva ? 'emerald' : 'slate',
+        onClick: `window.__toggleWhatsappIa(${e.id}, ${whatsappIaActiva ? 'false' : 'true'})`,
+      }),
+      renderActionButton({
+        label: whatsappIaAutoPresupuesto ? 'Auto-presupuesto ON' : 'Auto-presupuesto OFF',
+        icon: whatsappIaAutoPresupuesto ? 'fa-toggle-on' : 'fa-toggle-off',
+        tone: whatsappIaAutoPresupuesto ? 'sky' : 'slate',
+        onClick: `window.__toggleWhatsappAutoPresupuesto(${e.id}, ${whatsappIaAutoPresupuesto ? 'false' : 'true'})`,
+      }),
     ];
 
     if (!esLocal) {
@@ -901,9 +915,9 @@ function renderEmpresas() {
       accionesControl.push(renderActionButton({ label: 'Eliminar empresa', icon: 'fa-trash', tone: 'rose', onClick: `window.__eliminarEmpresa(${e.id})` }));
     }
 
-    const controlExtra = esLocal
-      ? '<div class="rounded-2xl border border-dashed border-slate-200 bg-white/80 px-4 py-4 text-center text-[12px] text-slate-400">Empresa protegida: no se muestran acciones destructivas.</div>'
-      : `<div class="grid gap-2 md:grid-cols-2">${accionesControl.slice(1).join('')}</div>`;
+    const controlExtra = `<div class="grid gap-2 md:grid-cols-2">${accionesControl.slice(1, 3).join('')}${esLocal
+      ? '<div class="rounded-2xl border border-dashed border-slate-200 bg-white/80 px-4 py-4 text-center text-[12px] text-slate-400 md:col-span-2">Empresa protegida: no se muestran acciones destructivas.</div>'
+      : accionesControl.slice(3).join('')}</div>`;
 
     html += `
       <article data-empresa-id="${e.id}" class="relative overflow-hidden rounded-[28px] border ${visual.card} bg-white shadow-sm shadow-slate-200/60 transition-shadow">
@@ -1306,6 +1320,26 @@ window.__toggleAnularVenta = function (id, habilitar) {
   };
   modalConfirm.classList.remove('hidden');
   modalConfirm.classList.add('flex');
+};
+
+window.__toggleWhatsappIa = function (id, activar) {
+  const empresa = empresas.find(e => e.id === id);
+  if (!empresa) return;
+  patchEmpresa(
+    id,
+    { whatsapp_ia_activa: !!activar },
+    activar ? 'IA de WhatsApp activada.' : 'IA de WhatsApp desactivada.',
+  );
+};
+
+window.__toggleWhatsappAutoPresupuesto = function (id, activar) {
+  const empresa = empresas.find(e => e.id === id);
+  if (!empresa) return;
+  patchEmpresa(
+    id,
+    { whatsapp_ia_auto_presupuesto: !!activar },
+    activar ? 'Registro automático de presupuestos activado.' : 'Registro automático de presupuestos desactivado.',
+  );
 };
 
 if (btnGuardarTasaGeneral) {
