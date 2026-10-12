@@ -1114,6 +1114,11 @@ function finalizarVentaUI() {
     if (document.getElementById('v_telefono')) document.getElementById('v_telefono').value = '';
     if (document.getElementById('v_desc')) document.getElementById('v_desc').value = '';
     if (document.getElementById('v_ref')) document.getElementById('v_ref').value = '';
+    const metodoEl = document.getElementById('v_metodo');
+    if (metodoEl) {
+        metodoEl.value = '';
+        metodoEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     if (document.getElementById('v_dias')) document.getElementById('v_dias').value = '21';
     if (document.getElementById('v_fecha_venc')) document.getElementById('v_fecha_venc').value = '';
     const devRef = document.getElementById('dev-venta-ref');
