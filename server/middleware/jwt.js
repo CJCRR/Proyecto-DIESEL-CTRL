@@ -3,7 +3,7 @@ const jwt = require('jsonwebtoken');
 
 const isProd = process.env.NODE_ENV === 'production';
 const SECRET = process.env.JWT_SECRET || (!isProd ? 'jwt_dev_secret' : null);
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '365d';
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '30d';
 
 function sanitizeJwtPayload(payload) {
   if (!payload || typeof payload !== 'object') {

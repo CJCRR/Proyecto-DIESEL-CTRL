@@ -149,19 +149,19 @@ describe('Rutas HTTP /cobranzas', () => {
     expect(pagosDb).toHaveLength(1);
   });
 
-  test('GET /cobranzas rechaza superadmin con 403', async () => {
+  test('GET /cobranzas/list rechaza superadmin con 403', async () => {
     const { token } = createTestUserAndToken({ rol: 'superadmin', empresaId: null });
     const app = buildApp();
 
     const res = await request(app)
-      .get('/cobranzas')
+      .get('/cobranzas/list')
       .set('Authorization', `Bearer ${token}`);
 
     expect(res.status).toBe(403);
     expect(res.body).toHaveProperty('error');
   });
 
-  test('GET /cobranzas solo devuelve cuentas vinculadas a la empresa del usuario', async () => {
+  test('GET /cobranzas/list solo devuelve cuentas vinculadas a la empresa del usuario', async () => {
     const app = buildApp();
 
     // Limpiar datos previos
@@ -202,7 +202,7 @@ describe('Rutas HTTP /cobranzas', () => {
       .run(ventaB.lastInsertRowid);
 
     const resA = await request(app)
-      .get('/cobranzas')
+      .get('/cobranzas/list')
       .set('Authorization', `Bearer ${tokenA}`);
     expect(resA.status).toBe(200);
     expect(Array.isArray(resA.body)).toBe(true);
@@ -211,7 +211,7 @@ describe('Rutas HTTP /cobranzas', () => {
     expect(clientesA).not.toContain('Cliente Cob B');
 
     const resB = await request(app)
-      .get('/cobranzas')
+      .get('/cobranzas/list')
       .set('Authorization', `Bearer ${tokenB}`);
     expect(resB.status).toBe(200);
     expect(Array.isArray(resB.body)).toBe(true);

@@ -1,5 +1,6 @@
 (function () {
-    const STORAGE_PREFIX = 'nexa_tour_';
+    const preferences = Object.create(null);
+    let preferencesPromise = null;
     let overlayEl = null;
     let highlightEl = null;
     let tooltipEl = null;
@@ -11,20 +12,40 @@
     let closeBtn = null;
     let currentTour = null;
 
+    function loadPreferences() {
+        if (preferencesPromise) return preferencesPromise;
+        preferencesPromise = fetch('/auth/tour-preferences', { credentials: 'same-origin' })
+            .then((response) => response.ok ? response.json() : null)
+            .then((data) => {
+                const stored = data && data.preferences;
+                if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+                    Object.keys(stored).forEach((id) => {
+                        if (stored[id] === true) preferences[id] = true;
+                    });
+                }
+            })
+            .catch(() => {});
+        return preferencesPromise;
+    }
+
+    function syncPreference(id, seen) {
+        return fetch('/auth/tour-preferences', {
+            method: 'PATCH',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id, seen }),
+        }).catch(() => null);
+    }
+
     function hasSeen(id) {
-        try {
-            return localStorage.getItem(STORAGE_PREFIX + id) === '1';
-        } catch {
-            return false;
-        }
+        return preferences[String(id || '')] === true;
     }
 
     function markSeen(id) {
-        try {
-            localStorage.setItem(STORAGE_PREFIX + id, '1');
-        } catch {
-            /* ignore */
-        }
+        const tourId = String(id || '').trim();
+        if (!tourId) return;
+        preferences[tourId] = true;
+        syncPreference(tourId, true);
     }
 
     function ensureOverlay() {
@@ -279,10 +300,11 @@
         tooltipEl.style.visibility = 'visible';
     }
 
-    function startTour(config) {
+    async function startTour(config) {
         if (!config || !Array.isArray(config.steps) || !config.steps.length) return;
         const id = config.id || 'default';
 
+        await loadPreferences();
         if (config.autoStart && hasSeen(id)) {
             return; // no iniciar automáticamente si ya fue visto
         }
@@ -313,9 +335,12 @@
         },
         hasSeen,
         reset(id) {
-            try {
-                localStorage.removeItem(STORAGE_PREFIX + id);
-            } catch { }
+            const tourId = String(id || '').trim();
+            if (!tourId) return;
+            delete preferences[tourId];
+            syncPreference(tourId, false);
         },
     };
+
+    loadPreferences();
 })();

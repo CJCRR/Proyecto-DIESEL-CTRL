@@ -56,6 +56,10 @@ body {
   overflow-x: hidden;
 }
 
+html.auth-checking body {
+  visibility: hidden;
+}
+
 body.app-shell-body {
   min-height: 100vh;
 }

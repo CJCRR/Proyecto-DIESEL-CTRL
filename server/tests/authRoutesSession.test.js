@@ -37,7 +37,7 @@ describe('Rutas HTTP /auth sesiones', () => {
     cleanupAuthFixtures();
   });
 
-  test('POST /auth/login crea una sesión persistente alineada con la política larga', async () => {
+  test('POST /auth/login crea una sesión persistente alineada con la política de 30 días', async () => {
     const app = buildApp();
     const username = `auth_test_login_${Date.now()}`;
     const password = 'clave123';
@@ -52,8 +52,8 @@ describe('Rutas HTTP /auth sesiones', () => {
     expect(sesion).toBeTruthy();
 
     const remainingMs = new Date(sesion.expira_en).getTime() - Date.now();
-    expect(remainingMs).toBeGreaterThan(300 * 24 * 60 * 60 * 1000);
-    expect((res.headers['set-cookie'] || []).join(';')).toMatch(/Max-Age=31536000/i);
+    expect(remainingMs).toBeGreaterThan(29 * 24 * 60 * 60 * 1000);
+    expect((res.headers['set-cookie'] || []).join(';')).toMatch(/Max-Age=2592000/i);
   });
 
   test('GET /auth/verificar no renueva la sesión si aún está lejos de vencer', async () => {
@@ -91,8 +91,8 @@ describe('Rutas HTTP /auth sesiones', () => {
     const sesion = db.prepare('SELECT expira_en FROM sesiones WHERE token = ?').get(token);
     const remainingMs = new Date(sesion.expira_en).getTime() - Date.now();
     expect(new Date(sesion.expira_en).getTime()).toBeGreaterThan(new Date(expiraEn).getTime());
-    expect(remainingMs).toBeGreaterThan(300 * 24 * 60 * 60 * 1000);
-    expect((res.headers['set-cookie'] || []).join(';')).toMatch(/Max-Age=31536000/i);
+    expect(remainingMs).toBeGreaterThan(29 * 24 * 60 * 60 * 1000);
+    expect((res.headers['set-cookie'] || []).join(';')).toMatch(/Max-Age=2592000/i);
   });
 
   test('JWT válido sin sesión activa ya no pasa /auth/verificar ni middleware protegido', async () => {
@@ -115,5 +115,45 @@ describe('Rutas HTTP /auth sesiones', () => {
 
     expect(protectedRes.status).toBe(401);
     expect(protectedRes.body.code).toBe('SESION_INVALIDA');
+  });
+
+  test('GET/PATCH /auth/tour-preferences persiste el estado por usuario', async () => {
+    const app = buildApp();
+    const username = `auth_test_tour_${Date.now()}`;
+    const userId = insertUser(username);
+    const token = `tok_tour_${Date.now()}`;
+    const jwtToken = signJwt({ id: userId, username, rol: 'admin' });
+    db.prepare('INSERT INTO sesiones (usuario_id, token, expira_en) VALUES (?, ?, ?)')
+      .run(userId, token, new Date(Date.now() + 60 * 60 * 1000).toISOString());
+    const auth = { Cookie: [`auth_token=${token}`, `jwt_token=${jwtToken}`] };
+
+    const updateRes = await request(app)
+      .patch('/auth/tour-preferences')
+      .set(auth)
+      .send({ id: 'pos_v1', seen: true });
+
+    expect(updateRes.status).toBe(200);
+    expect(updateRes.body.preferences).toEqual({ pos_v1: true });
+
+    const getRes = await request(app).get('/auth/tour-preferences').set(auth);
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.preferences).toEqual({ pos_v1: true });
+  });
+
+  test('PATCH /auth/tour-preferences rechaza IDs y valores inválidos', async () => {
+    const app = buildApp();
+    const username = `auth_test_tour_invalid_${Date.now()}`;
+    const userId = insertUser(username);
+    const token = `tok_tour_invalid_${Date.now()}`;
+    const jwtToken = signJwt({ id: userId, username, rol: 'admin' });
+    db.prepare('INSERT INTO sesiones (usuario_id, token, expira_en) VALUES (?, ?, ?)')
+      .run(userId, token, new Date(Date.now() + 60 * 60 * 1000).toISOString());
+
+    const res = await request(app)
+      .patch('/auth/tour-preferences')
+      .set('Cookie', [`auth_token=${token}`, `jwt_token=${jwtToken}`])
+      .send({ id: 'tour<script>', seen: 'yes' });
+
+    expect(res.status).toBe(400);
   });
 });

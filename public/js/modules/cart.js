@@ -245,6 +245,7 @@ export function agregarAlCarrito() {
 		carrito.push({
 			codigo: productoSeleccionado.codigo,
 			descripcion: productoSeleccionado.descripcion,
+			stock_disponible_local: Number(productoSeleccionado.stock || 0) || 0,
 			marca: marcaItem || '',
 			deposito_id: depositoId,
 			deposito_nombre: depositoNombre,

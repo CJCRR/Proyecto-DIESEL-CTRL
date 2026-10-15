@@ -12,7 +12,7 @@ import {
 	getVentaSeleccionada,
 	setVentaSeleccionada
 } from './cart.js';
-import { guardarVentaLocal as guardarVentaLocalIDB, abrirIndexedDB, obtenerVentasPendientes, marcarComoSincronizada } from '../db-local.js';
+import { guardarVentaLocal as guardarVentaLocalIDB, abrirIndexedDB, obtenerVentasPendientes, marcarComoSincronizada, obtenerProductosLocales, guardarProductoLocal } from '../db-local.js';
 import { enviarVentaASync } from '../sync-client.js';
 
 let vendiendo = false;
@@ -88,6 +88,42 @@ async function validarStockOnlineAntesDeVenta() {
 			throw new Error(`No se puede registrar la venta: el producto ${codigo} tiene stock ${stockDisponibleTotal} y se intenta vender ${qtyNecesaria}.`);
 		}
 	}
+}
+
+async function validarStockLocalAntesDeVenta() {
+	const productosLocales = await obtenerProductosLocales();
+	const cantidades = new Map();
+	for (const item of (Array.isArray(carrito) ? carrito : [])) {
+		const codigo = String(item?.codigo || '').trim().toUpperCase();
+		const cantidad = Number(item?.cantidad || 0) || 0;
+		if (codigo && cantidad > 0) {
+			const actual = cantidades.get(codigo) || { cantidad: 0, stockCarrito: null };
+			actual.cantidad += cantidad;
+			if (item?.stock_disponible_local != null) actual.stockCarrito = Number(item.stock_disponible_local) || 0;
+			cantidades.set(codigo, actual);
+		}
+	}
+
+	for (const [codigo, datos] of cantidades) {
+		const producto = (productosLocales || []).find((item) => String(item?.codigo || '').trim().toUpperCase() === codigo);
+		const stock = producto ? (Number(producto.stock || 0) || 0) : datos.stockCarrito;
+		if (stock == null) throw new Error(`El producto ${codigo} no tiene stock verificable offline.`);
+		if (stock < datos.cantidad) throw new Error(`Stock local insuficiente para ${codigo}: disponible ${stock}, solicitado ${datos.cantidad}.`);
+	}
+}
+
+async function descontarStockLocalVenta(items = []) {
+	const productosLocales = await obtenerProductosLocales();
+	const cantidades = new Map();
+	for (const item of items) {
+		const codigo = String(item?.codigo || '').trim().toUpperCase();
+		const cantidad = Number(item?.cantidad || 0) || 0;
+		if (codigo && cantidad > 0) cantidades.set(codigo, (cantidades.get(codigo) || 0) + cantidad);
+	}
+	await Promise.all(Array.from(cantidades.entries()).map(async ([codigo, cantidad]) => {
+		const producto = (productosLocales || []).find((item) => String(item?.codigo || '').trim().toUpperCase() === codigo);
+		if (producto) await guardarProductoLocal({ ...producto, stock: Math.max(0, (Number(producto.stock || 0) || 0) - cantidad) });
+	}));
 }
 
 // --- HISTORIAL DE DEVOLUCIONES / VENTA SELECCIONADA ---
@@ -253,6 +289,25 @@ export async function registrarVenta() {
 	if (!cliente) { showToast('Ingrese el nombre del cliente', 'error'); return; }
 	if (!tasa || isNaN(tasa) || tasa <= 0) { showToast('Ingrese una tasa de cambio válida (> 0)', 'error'); return; }
 
+	// Reservar el flujo antes de cualquier await para que dos clics rápidos
+	// no creen dos id_global distintos para el mismo carrito.
+	vendiendo = true;
+
+	// Abrir la ventana durante el gesto del usuario. La nota se completará
+	// después de guardar localmente, evitando que el navegador bloquee el popup offline.
+	if (!navigator.onLine) {
+		try {
+			const notaVentana = window.open('', '_blank');
+			if (notaVentana) {
+				imprimirNotaLocal._ventana = notaVentana;
+				notaVentana.document.write('<p style="font-family: sans-serif; padding: 1rem;">Generando nota de entrega...</p>');
+				notaVentana.document.close();
+			}
+		} catch (err) {
+			console.warn('No se pudo preparar la ventana de la nota offline', err);
+		}
+	}
+
 	const descuento = parseFloat(document.getElementById('v_desc') ? document.getElementById('v_desc').value : 0) || 0; // monto fijo USD
 	const referencia = (document.getElementById('v_ref') && document.getElementById('v_ref').value)
 		? document.getElementById('v_ref').value.trim()
@@ -263,7 +318,9 @@ export async function registrarVenta() {
 	// Validar stock real en servidor antes de continuar (solo si hay conexión)
 	try {
 		await validarStockOnlineAntesDeVenta();
+		if (!navigator.onLine) await validarStockLocalAntesDeVenta();
 	} catch (err) {
+		vendiendo = false;
 		showToast(err.message || 'No se pudo validar el stock en el servidor.', 'error');
 		return;
 	}
@@ -353,6 +410,7 @@ export async function registrarVenta() {
 
 		const online = navigator.onLine;
 		if (!online) {
+			await descontarStockLocalVenta(ventaData.items);
 			try {
 				if ('serviceWorker' in navigator && 'SyncManager' in window) {
 					const reg = await navigator.serviceWorker.getRegistration();
@@ -554,6 +612,40 @@ export function marcarVentaComoSincronizadaCompat(idGlobal) {
 		return window.abrirIndexedDB().then(db => window.marcarComoSincronizada(db, idGlobal));
 	}
 	return marcarComoSincronizada(abrirIndexedDB(), idGlobal);
+}
+
+function carritosCoinciden(items = []) {
+	if (!Array.isArray(items) || carrito.length !== items.length) return false;
+	return items.every((item, index) => {
+		const actual = carrito[index];
+		return actual
+			&& String(actual.codigo || '') === String(item.codigo || '')
+			&& Number(actual.cantidad || 0) === Number(item.cantidad || 0);
+	});
+}
+
+async function manejarVentaConfirmadaEnServidor(evento) {
+	const detalle = evento?.detail || {};
+	const venta = detalle.venta;
+	if (!venta || vendiendo) return;
+
+	// No borrar una venta nueva que el operador haya comenzado mientras esperaba reconexión.
+	if (carrito.length && !carritosCoinciden(venta.items)) return;
+
+	try {
+		if (typeof window.finalizarVentaUI === 'function') window.finalizarVentaUI();
+		await imprimirNotaLocal(venta);
+		showToast(`✅ Venta ${venta.nro_nota || venta.id_global} registrada y sincronizada`, 'success', 6000);
+	} catch (err) {
+		console.warn('Venta sincronizada, pero no se pudo abrir la nota', err);
+		showToast('Venta sincronizada. No se pudo abrir la nota automáticamente.', 'info', 6000);
+	}
+}
+
+if (typeof window !== 'undefined') {
+	window.addEventListener('venta-registrada-backend', (evento) => {
+		void manejarVentaConfirmadaEnServidor(evento);
+	});
 }
 
 export function intentarSincronizar() {

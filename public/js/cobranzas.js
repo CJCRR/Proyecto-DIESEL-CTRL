@@ -156,6 +156,14 @@ function renderTabla(list = []) {
     });
 }
 
+function setCuentasError(error) {
+    const panel = document.getElementById('cobranzas-cuentas-error');
+    const text = document.getElementById('cobranzas-cuentas-error-text');
+    if (!panel || !text) return;
+    text.textContent = error ? (error.message || 'No se pudieron cargar las cuentas.') : '';
+    panel.classList.toggle('hidden', !error);
+}
+
 function renderPagos(pagos = []) {
     const cont = document.getElementById('detalle-pagos');
     if (!cont) return;
@@ -265,15 +273,22 @@ async function cargarCuentas() {
             cuentas = [];
         }
         renderTabla(cuentas);
+        setCuentasError(null);
         if (cuentaSeleccionada) {
             const found = cuentas.find(c => c.id === cuentaSeleccionada.id);
             if (!found) renderDetalle(null);
         }
     } catch (err) {
         console.error(err);
-        showToast('Error cargando cuentas', 'error');
+        renderTabla([]);
+        setCuentasError(err);
+        showToast('No se pudieron cargar las cuentas. Puedes reintentar.', 'error');
     }
 }
+
+document.getElementById('cobranzas-cuentas-retry')?.addEventListener('click', () => {
+    cargarCuentas();
+});
 
 async function cargarResumenGlobal() {
     try {

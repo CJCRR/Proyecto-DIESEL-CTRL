@@ -3,9 +3,16 @@ import { showToast, escapeHtml } from './app-utils.js';
 import { initCustomSelect } from './modules/ui.js';
 import { apiFetchJson } from './app-api.js';
 import { formatNumber } from './format-utils.js';
+import { guardarProductoParaSync, guardarAjusteStockParaSync, sincronizarProductosPendientes } from './sync-client.js?v=20261014-sync3';
+import { obtenerProductosLocales, guardarProductoLocal, eliminarProductoLocal } from './db-local.js';
 
 // Código principal de inventario (movido desde inventario.html)
 console.log('inventario.html v2.0 - con autenticación');
+if (navigator.onLine) {
+    sincronizarProductosPendientes().catch((err) => {
+        console.warn('No se pudieron sincronizar productos pendientes al abrir Inventario', err);
+    });
+}
 const lista = document.getElementById('lista');
 const q = document.getElementById('q');
 const form = document.getElementById('form');
@@ -1307,6 +1314,34 @@ if (stockMarcaModal && stockMarcaModalClose) {
     });
 }
 
+function cargarProductosDesdeCacheLocal() {
+    return obtenerProductosLocales().then((productos) => {
+        const categoriaVal = document.getElementById('filterCategoria') ? document.getElementById('filterCategoria').value.trim().toLowerCase() : '';
+        const stockFilter = document.getElementById('filterStock') ? document.getElementById('filterStock').value : 'all';
+        const depositoFilterVal = filterDeposito ? filterDeposito.value : '';
+        const qv = document.getElementById('q') ? document.getElementById('q').value.trim().toLowerCase() : '';
+        const filtrados = (productos || []).filter((producto) => {
+            const texto = `${producto.codigo || ''} ${producto.descripcion || ''} ${producto.marca || ''}`.toLowerCase();
+            const stock = Number(producto.stock || 0) || 0;
+            if (qv && !texto.includes(qv)) return false;
+            if (categoriaVal && String(producto.categoria || '').toLowerCase() !== categoriaVal) return false;
+            if (depositoFilterVal && String(producto.deposito_id || '') !== String(depositoFilterVal)) return false;
+            if (stockFilter === 'out' && stock >= 1) return false;
+            if (stockFilter === 'low' && stock >= 5) return false;
+            if (stockFilter === 'medium' && (stock < 5 || stock >= 20)) return false;
+            if (stockFilter === 'over' && stock <= 100) return false;
+            return true;
+        }).sort((a, b) => String(a.descripcion || '').localeCompare(String(b.descripcion || ''), 'es'));
+        const limit = parseInt(pageSize.value, 10) || 15;
+        const offset = currentPage * limit;
+        currentTotal = filtrados.length;
+        productosCache = filtrados.slice(offset, offset + limit);
+        renderList(productosCache);
+        updatePaginationInfo();
+        return filtrados.length;
+    });
+}
+
 // Cargar productos con filtros aplicados y paginación, ordenados alfabéticamente por descripción
 async function cargarProductos() {
     lista.innerHTML = 'Cargando...';
@@ -1338,10 +1373,18 @@ async function cargarProductos() {
         const data = await res.json();
         productosCache = data.items || [];
         currentTotal = data.total || 0;
+        await Promise.allSettled(productosCache.map((producto) => guardarProductoLocal(producto)));
         renderList(productosCache);
         updatePaginationInfo();
     } catch (err) {
-        lista.innerHTML = '<div class="text-red-500">Error cargando productos</div>';
+        try {
+            const totalLocales = await cargarProductosDesdeCacheLocal();
+            if (totalLocales) return;
+            lista.innerHTML = '<div class="text-amber-600">Sin conexión y sin productos cacheados.</div>';
+        } catch (cacheErr) {
+            lista.innerHTML = '<div class="text-red-500">Error cargando productos</div>';
+            console.error(cacheErr);
+        }
         console.error(err);
     }
 }
@@ -1915,6 +1958,43 @@ form.addEventListener('submit', async (e) => {
     const diffStock = body.stock - oldStock;
     const usaEditorStockPorDeposito = puedeEditarStockDesdeInventario && estaEditando && stockRowsActuales.length > 0;
     const cambioStockPorDeposito = usaEditorStockPorDeposito && !stockPorDepositoRowsEqual(stockRowsActuales, stockRowsBase);
+
+    if (!navigator.onLine) {
+        if (estaEditando && cambioStockPorDeposito) {
+            showToast('Los cambios de stock por depósito requieren conexión.', 'error');
+            return;
+        }
+        try {
+            const codigoOriginal = codigoOriginalSeleccionado || body.codigo;
+            if (estaEditando) {
+                await guardarProductoParaSync({ ...body, operacion: 'actualizar', codigo_original: codigoOriginal });
+                if (diffStock !== 0) {
+                    await guardarAjusteStockParaSync({
+                        codigo: body.codigo,
+                        diferencia: diffStock,
+                        motivo: motivoAjuste,
+                        stock_base: oldStock,
+                    });
+                }
+            } else {
+                await guardarProductoParaSync(body);
+            }
+            if (estaEditando && prodExistente) {
+                await eliminarProductoLocal(codigoOriginal);
+                await guardarProductoLocal({ ...prodExistente, ...body });
+            }
+            msg.innerText = estaEditando
+                ? 'Producto editado offline; se sincronizará al reconectar.'
+                : 'Producto guardado offline; se sincronizará al reconectar.';
+            showToast(estaEditando ? 'Producto editado localmente' : 'Producto guardado localmente', 'success');
+            form.reset();
+            codigoOriginalSeleccionado = null;
+        } catch (errOffline) {
+            console.error(errOffline);
+            showToast('No se pudo guardar el producto offline', 'error');
+        }
+        return;
+    }
 
     // Decide POST (create) or PUT (update) basado en si hay producto seleccionado
     try {

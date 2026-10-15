@@ -95,6 +95,11 @@ const crearValidaciones = [
     .isString()
     .isLength({ max: 500 })
     .withMessage('Notas demasiado largas'),
+  body('metodo_pago')
+    .optional()
+    .isString()
+    .isLength({ max: 40 })
+    .withMessage('Método de pago inválido'),
   body('nivel_precio')
     .optional()
     .isString()
@@ -120,8 +125,9 @@ router.get('/', requireAuth, validate(listarValidaciones), (req, res) => {
     const whereSQL = where.length ? `WHERE ${where.join(' AND ')}` : '';
 
     const rows = db.prepare(`
-      SELECT p.*
+      SELECT p.*, COALESCE(u.nombre_completo, u.username, '') AS vendedor
       FROM presupuestos p
+      LEFT JOIN usuarios u ON u.id = p.usuario_id
       ${whereSQL}
       ORDER BY p.fecha DESC
       LIMIT ?
@@ -177,8 +183,12 @@ router.get('/nota/:id', requireAuth, async (req, res) => {
     if (!id) return res.status(400).send('ID inválido');
     const empresaIdSesion = req.usuario && req.usuario.empresa_id ? req.usuario.empresa_id : null;
     const presupuesto = empresaIdSesion
-      ? db.prepare('SELECT * FROM presupuestos WHERE id = ? AND empresa_id = ?').get(id, empresaIdSesion)
-      : db.prepare('SELECT * FROM presupuestos WHERE id = ?').get(id);
+      ? db.prepare(`SELECT p.*, COALESCE(u.nombre_completo, u.username, '') AS vendedor
+          FROM presupuestos p LEFT JOIN usuarios u ON u.id = p.usuario_id
+          WHERE p.id = ? AND p.empresa_id = ?`).get(id, empresaIdSesion)
+      : db.prepare(`SELECT p.*, COALESCE(u.nombre_completo, u.username, '') AS vendedor
+          FROM presupuestos p LEFT JOIN usuarios u ON u.id = p.usuario_id
+          WHERE p.id = ?`).get(id);
     if (!presupuesto) return res.status(404).send('Presupuesto no encontrado');
     const detalles = db.prepare(`
       SELECT pd.cantidad,
@@ -243,6 +253,7 @@ router.get('/nota/:id', requireAuth, async (req, res) => {
 
     const presupuestoConEmpresa = {
       ...presupuesto,
+      cedula: presupuesto.cliente_doc || '',
       id_global: idGlobal,
       empresa_nombre: empresaNombre,
       empresa_logo_url: logoUrl,
@@ -281,6 +292,7 @@ router.post('/', requireAuth, validate(crearValidaciones), (req, res) => {
     tasa_bcv,
     descuento = 0,
     notas = '',
+    metodo_pago = '',
     nivel_precio
   } = req.body || {};
 
@@ -288,6 +300,7 @@ router.post('/', requireAuth, validate(crearValidaciones), (req, res) => {
   const cedulaSafe = safeStr(cedula, MAX_DOC);
   const telefonoSafe = safeStr(telefono, MAX_DOC);
   const notasSafe = safeStr(notas, MAX_NOTAS);
+  const metodoPagoSafe = safeStr(metodo_pago, 40);
   const nivelPrecioSafe = safeStr(nivel_precio, 16) || 'base';
 
   const tasa = parseFloat(tasa_bcv);
@@ -311,9 +324,9 @@ router.post('/', requireAuth, validate(crearValidaciones), (req, res) => {
 
     const tx = db.transaction(() => {
       const info = db.prepare(`
-        INSERT INTO presupuestos (fecha, cliente, cliente_doc, telefono, tasa_bcv, descuento, iva_pct, igtf_pct, total_bs, total_usd, total_bs_iva, total_usd_iva, valido_hasta, estado, notas, usuario_id, empresa_id, nivel_precio)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, NULL, 'activo', ?, ?, ?, ?)
-      `).run(fecha, clienteSafe, cedulaSafe, telefonoSafe, tasa, descuentoNum, ivaPctNum, igtfPctNum, notasSafe, req.usuario?.id || null, empresaId, nivelPrecioSafe);
+        INSERT INTO presupuestos (fecha, cliente, cliente_doc, telefono, tasa_bcv, descuento, iva_pct, igtf_pct, total_bs, total_usd, total_bs_iva, total_usd_iva, valido_hasta, estado, notas, metodo_pago, usuario_id, empresa_id, nivel_precio)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, NULL, 'activo', ?, ?, ?, ?, ?)
+      `).run(fecha, clienteSafe, cedulaSafe, telefonoSafe, tasa, descuentoNum, ivaPctNum, igtfPctNum, notasSafe, metodoPagoSafe, req.usuario?.id || null, empresaId, nivelPrecioSafe);
 
       const presupuestoId = info.lastInsertRowid;
 

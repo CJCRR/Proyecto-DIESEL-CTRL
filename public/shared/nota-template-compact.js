@@ -181,11 +181,13 @@
     // Construir texto de método de pago + referencia para el bloque NOTA
     const metodoPagoRaw = (venta.metodo_pago || '').toString().trim();
     const referenciaPagoRaw = (venta.referencia || '').toString().trim();
+    const notaTextoRaw = (venta.notas || '').toString().trim();
     let notaPagoHtml = '';
-    if (metodoPagoRaw || referenciaPagoRaw) {
+    if (metodoPagoRaw || referenciaPagoRaw || notaTextoRaw) {
       const partes = [];
       if (metodoPagoRaw) partes.push(metodoPagoRaw.toUpperCase());
       if (referenciaPagoRaw) partes.push(`REF# ${referenciaPagoRaw}`);
+      if (notaTextoRaw && !referenciaPagoRaw) partes.push(notaTextoRaw);
       notaPagoHtml = `<div>${partes.join('. ')}</div>`;
     }
     const html = `

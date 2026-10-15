@@ -1190,6 +1190,66 @@ const migrations = [
     }
   },
   {
+    id: '044_usuarios_preferencias_tour',
+    up: () => {
+      if (!columnExists('usuarios', 'tour_preferences')) {
+        db.prepare("ALTER TABLE usuarios ADD COLUMN tour_preferences TEXT DEFAULT '{}'").run();
+      }
+    }
+  },
+  {
+    id: '045_alertas_multiempresa',
+    up: () => {
+      if (!columnExists('alertas', 'empresa_id')) {
+        db.prepare('ALTER TABLE alertas ADD COLUMN empresa_id INTEGER').run();
+      }
+      if (!indexExists('idx_alertas_empresa_fecha')) {
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_alertas_empresa_fecha ON alertas (empresa_id, creado_en)').run();
+      }
+    }
+  },
+  {
+    id: '046_sync_revision_estado',
+    up: () => {
+      if (!columnExists('sync_inbox', 'revision_estado')) {
+        db.prepare("ALTER TABLE sync_inbox ADD COLUMN revision_estado TEXT NOT NULL DEFAULT 'pendiente'").run();
+      }
+      if (!columnExists('sync_inbox', 'revisado_en')) {
+        db.prepare('ALTER TABLE sync_inbox ADD COLUMN revisado_en TEXT').run();
+      }
+      if (!columnExists('sync_inbox', 'revisado_por')) {
+        db.prepare('ALTER TABLE sync_inbox ADD COLUMN revisado_por INTEGER').run();
+      }
+      if (!indexExists('idx_sync_inbox_revision_empresa')) {
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_sync_inbox_revision_empresa ON sync_inbox (empresa_id, revision_estado)').run();
+      }
+    }
+  },
+  {
+    id: '047_sync_aplicaciones_idempotencia',
+    up: () => {
+      db.prepare(`CREATE TABLE IF NOT EXISTS sync_aplicaciones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa_id INTEGER NOT NULL,
+        evento_uid TEXT NOT NULL,
+        tipo TEXT NOT NULL,
+        entidad TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'pendiente',
+        creado_en TEXT DEFAULT (datetime('now')),
+        actualizado_en TEXT DEFAULT (datetime('now')),
+        aplicado_en TEXT,
+        aplicado_por INTEGER,
+        detalle TEXT
+      )`).run();
+      if (!indexExists('idx_sync_aplicaciones_evento_uid')) {
+        db.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_sync_aplicaciones_evento_uid ON sync_aplicaciones (evento_uid)').run();
+      }
+      if (!indexExists('idx_sync_aplicaciones_empresa_estado')) {
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_sync_aplicaciones_empresa_estado ON sync_aplicaciones (empresa_id, estado)').run();
+      }
+    }
+  },
+  {
     id: '031_usuarios_email_y_reset',
     up: () => {
       // Email y campos básicos de recuperación de contraseña
@@ -1240,6 +1300,14 @@ const migrations = [
       }
       if (!indexExists('idx_empresas_whatsapp_session')) {
         db.prepare('CREATE INDEX IF NOT EXISTS idx_empresas_whatsapp_session ON empresas (whatsapp_session)').run();
+      }
+    }
+  },
+  {
+    id: '048_presupuestos_metodo_pago',
+    up: () => {
+      if (!columnExists('presupuestos', 'metodo_pago')) {
+        db.prepare('ALTER TABLE presupuestos ADD COLUMN metodo_pago TEXT').run();
       }
     }
   }

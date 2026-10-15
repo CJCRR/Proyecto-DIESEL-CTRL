@@ -8,8 +8,9 @@ const { requireAuth } = require('./auth');
 
 function insertAlerta(tipo, mensaje, dataObj = {}) {
   try {
-    db.prepare(`INSERT INTO alertas (tipo, mensaje, data, leido, creado_en) VALUES (?, ?, ?, 0, datetime('now'))`)
-      .run(tipo, mensaje, JSON.stringify(dataObj || {}));
+    const empresaId = dataObj && dataObj.empresa_id ? Number(dataObj.empresa_id) : null;
+    db.prepare(`INSERT INTO alertas (empresa_id, tipo, mensaje, data, leido, creado_en) VALUES (?, ?, ?, ?, 0, datetime('now'))`)
+      .run(Number.isFinite(empresaId) ? empresaId : null, tipo, mensaje, JSON.stringify(dataObj || {}));
   } catch (err) {
     logger.warn('No se pudo insertar alerta', err.message);
   }

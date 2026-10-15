@@ -1,6 +1,6 @@
 import { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } from '../config/firebase-config.js';
 import { apiFetchJson } from './app-api.js';
-import { abrirIndexedDB, obtenerVentasPendientes, marcarComoSincronizada } from './db-local.js';
+import { abrirIndexedDB, obtenerVentasPendientes, marcarComoSincronizada, guardarClienteLocal, obtenerClientesLocales, eliminarClienteLocal, encolarClienteSync, obtenerClientesSyncPendientes, actualizarClienteSync } from './db-local.js';
 
 // Eventos de sincronización para UI (app.js escucha y muestra toasts)
 function emitSyncEvent(detail) {
@@ -159,15 +159,17 @@ async function deleteUsuarioFirebase(usuarioId) {
 async function upsertClienteFirebase(cliente) {
     try {
         const { ref, scope } = getEmpresaSubcollection('clientes');
-        const cedula = (cliente.cedula || '').trim();
-        const { id, ...clienteData } = cliente || {};
+        const cedula = (cliente.cedula || '').trim().toUpperCase().replace(/\s+/g, '');
+        const { id, ...clienteData } = { ...(cliente || {}), cedula };
         let targetId = null;
+        let duplicateIds = [];
 
         if (cedula) {
             const qRef = query(ref, where('cedula', '==', cedula));
             const snap = await getDocs(qRef);
             if (!snap.empty) {
                 targetId = snap.docs[0].id;
+                duplicateIds = snap.docs.slice(1).map((item) => item.id);
             }
         }
 
@@ -177,6 +179,9 @@ async function upsertClienteFirebase(cliente) {
                 ...scope,
                 actualizado_en: new Date().toISOString()
             });
+            await Promise.all(duplicateIds.map((duplicateId) => deleteDoc(
+                doc(db, 'empresas', scope.empresa_codigo, 'clientes', duplicateId)
+            )));
             console.log('✅ Cliente actualizado en Firebase:', targetId);
             return targetId;
         }
@@ -201,7 +206,7 @@ async function obtenerClientesFirebase() {
         return snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     } catch (err) {
         console.error('❌ Error obteniendo clientes de Firebase:', err);
-        return [];
+        throw err;
     }
 }
 
@@ -402,7 +407,7 @@ async function sincronizarVentasPendientes({ isRetry = false } = {}) {
 
         let errores = 0;
         for (const venta of ventasPendientes) {
-            let synced = false;
+            let servidorSincronizado = false;
 
             // 1) Servidor local
             try {
@@ -443,6 +448,11 @@ async function sincronizarVentasPendientes({ isRetry = false } = {}) {
                                 id_global_local: venta.id_global,
                                 ventaId: data.ventaId || data.id || null,
                                 nro_nota: data.idGlobal || null,
+                                venta: {
+                                    ...venta,
+                                    nro_nota: data.idGlobal || null,
+                                    ventaId: data.ventaId || data.id || null,
+                                },
                             }
                         }));
                     }
@@ -477,7 +487,7 @@ async function sincronizarVentasPendientes({ isRetry = false } = {}) {
                 } catch (errSyncProdList) {
                     console.warn('No se pudo sincronizar productos a Firebase tras venta', errSyncProdList);
                 }
-                synced = true;
+                servidorSincronizado = true;
             } catch (err) {
                 console.warn(`⚠️ Error enviando al servidor ${venta.id_global}:`, err.message || err);
             }
@@ -486,12 +496,12 @@ async function sincronizarVentasPendientes({ isRetry = false } = {}) {
             try {
                 await enviarVentaAFirebase(venta);
                 console.log(`✅ Venta enviada a Firebase: ${venta.id_global}`);
-                synced = true;
+                // Firebase es respaldo; no confirma el descuento de stock local.
             } catch (err) {
                 console.error(`❌ Error enviando a Firebase ${venta.id_global}:`, err);
             }
 
-            if (synced) {
+            if (servidorSincronizado) {
                 try {
                     await marcarComoSincronizada(indexedDB_obj, venta.id_global);
                     console.log(`✅ Marcada como sincronizada: ${venta.id_global}`);
@@ -550,7 +560,7 @@ export { enviarVentaAFirebase, obtenerVentasDeFirebase, sincronizarVentasPendien
 export { borrarClientesFirebaseTodos, borrarVentasFirebaseTodas, borrarProductosFirebaseTodos };
 
 // API de clientes y productos
-export { upsertClienteFirebase, obtenerClientesFirebase, eliminarClienteFirebasePorCedula, eliminarClienteFirebasePorId };
+export { upsertClienteFirebase, obtenerClientesFirebase, eliminarClienteFirebasePorCedula, eliminarClienteFirebasePorId, guardarClienteParaSync, eliminarClienteParaSync, sincronizarClientesPendientes };
 export { upsertProductoFirebase, obtenerProductosFirebase, eliminarProductoFirebasePorCodigo };
 export { upsertEmpresaFirebase, upsertUsuarioFirebase, deleteUsuarioFirebase };
 
@@ -562,6 +572,7 @@ if (typeof window !== 'undefined') {
     window.upsertClienteFirebase = upsertClienteFirebase;
     window.eliminarClienteFirebasePorCedula = eliminarClienteFirebasePorCedula;
     window.eliminarClienteFirebasePorId = eliminarClienteFirebasePorId;
+    window.sincronizarClientesPendientes = sincronizarClientesPendientes;
     window.obtenerClientesFirebase = obtenerClientesFirebase;
     window.upsertProductoFirebase = upsertProductoFirebase;
     window.obtenerProductosFirebase = obtenerProductosFirebase;
@@ -572,4 +583,61 @@ if (typeof window !== 'undefined') {
     window.upsertEmpresaFirebase = upsertEmpresaFirebase;
     window.upsertUsuarioFirebase = upsertUsuarioFirebase;
     window.deleteUsuarioFirebase = deleteUsuarioFirebase;
+}
+
+function esFalloRed(err) {
+    return !navigator.onLine || err instanceof TypeError || /fetch|network|internet|conex|offline/i.test(err?.message || '');
+}
+
+async function sincronizarClientesPendientes() {
+    if (!navigator.onLine) return { enviados: 0, errores: 0 };
+    const pendientes = await obtenerClientesSyncPendientes();
+    let enviados = 0;
+    let errores = 0;
+
+    for (const item of pendientes) {
+        try {
+            if (item.operacion === 'eliminar') {
+                if (item.payload.id) await eliminarClienteFirebasePorId(item.payload.id);
+                else await eliminarClienteFirebasePorCedula(item.payload.cedula);
+            } else {
+                const id = await upsertClienteFirebase(item.payload);
+                if (id && item.payload.cedula) await guardarClienteLocal({ ...item.payload, id });
+            }
+            await actualizarClienteSync(item.evento_uid, 'aplicado');
+            enviados += 1;
+        } catch (err) {
+            if (!esFalloRed(err)) await actualizarClienteSync(item.evento_uid, 'error', err.message || 'Error sincronizando cliente');
+            errores += 1;
+        }
+    }
+
+    if (enviados || errores) {
+        emitSyncEvent({
+            type: errores ? 'warn' : 'success',
+            message: `Clientes sync: ${enviados} aplicados${errores ? `, ${errores} con error` : ''}`,
+        });
+    }
+    return { enviados, errores };
+}
+
+async function guardarClienteParaSync(cliente) {
+    if (cliente.cedula) await guardarClienteLocal(cliente);
+    await encolarClienteSync('guardar', cliente);
+    if (navigator.onLine) await sincronizarClientesPendientes();
+}
+
+async function eliminarClienteParaSync(cliente) {
+    if (cliente.cedula) await eliminarClienteLocal(cliente.cedula);
+    await encolarClienteSync('eliminar', { id: cliente.id || null, cedula: cliente.cedula || '' });
+    if (navigator.onLine) await sincronizarClientesPendientes();
+}
+
+if (typeof window !== 'undefined') {
+    window.addEventListener('online', () => {
+        window.setTimeout(() => {
+            sincronizarClientesPendientes().catch((err) => console.warn('No se pudieron sincronizar clientes al reconectar', err));
+        }, 500);
+    });
+    if (navigator.onLine) sincronizarClientesPendientes().catch(() => {});
 }

@@ -15,8 +15,9 @@ const MAX_MOTIVO = 400;
 
 function insertAlerta(tipo, mensaje, dataObj = {}) {
   try {
-    db.prepare('INSERT INTO alertas (tipo, mensaje, data, leido, creado_en) VALUES (?, ?, ?, 0, datetime(\'now\'))')
-      .run(tipo, mensaje, JSON.stringify(dataObj || {}));
+    const empresaId = dataObj && dataObj.empresa_id ? Number(dataObj.empresa_id) : null;
+    db.prepare('INSERT INTO alertas (empresa_id, tipo, mensaje, data, leido, creado_en) VALUES (?, ?, ?, ?, 0, datetime(\'now\'))')
+      .run(Number.isFinite(empresaId) ? empresaId : null, tipo, mensaje, JSON.stringify(dataObj || {}));
   } catch (err) {
     logger.warn('No se pudo insertar alerta', err.message);
   }
@@ -183,7 +184,11 @@ function ajustarStock(payload = {}) {
 
     db.prepare('UPDATE productos SET stock = ? WHERE id = ?').run(nuevoStock, producto.id);
     if (nuevoStock <= 0) {
-      insertAlerta('stock', `Stock agotado: ${producto.codigo || codigo}`, { codigo: producto.codigo || codigo, nuevoStock });
+      insertAlerta('stock', `Stock agotado: ${producto.codigo || codigo}`, {
+        codigo: producto.codigo || codigo,
+        nuevoStock,
+        empresa_id: producto.empresa_id,
+      });
     }
 
     // Ajustar también existencias en el depósito asignado (si aplica)

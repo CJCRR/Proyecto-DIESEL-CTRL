@@ -257,7 +257,11 @@ function registrarVenta(payload) {
                 }
             }
             if (nuevoStock <= 0) {
-                insertAlerta('stock', `Stock agotado: ${item.codigo}`, { codigo: item.codigo, descripcion: producto.descripcion || '' });
+                insertAlerta('stock', `Stock agotado: ${item.codigo}`, {
+                    codigo: item.codigo,
+                    descripcion: producto.descripcion || '',
+                    empresa_id: producto.empresa_id,
+                });
             }
         }
 

@@ -3,7 +3,9 @@ const router = express.Router();
 const db = require('../db');
 const logger = require('../services/logger');
 const { requireAuth, requireRole } = require('./auth');
-const { body, validate } = require('../middleware/validation');
+const { body, query, validate } = require('../middleware/validation');
+const { aplicarCreacionProducto, aplicarActualizacionProducto } = require('../services/productSyncService');
+const { aplicarAjusteStock } = require('../services/stockSyncService');
 
 function agregarMetricaVenta(empresaId, payload) {
   if (!empresaId || !payload) return;
@@ -76,13 +78,35 @@ const syncPushValidaciones = [
     .withMessage('payload debe ser un objeto'),
 ];
 
+const syncPullValidaciones = [
+  query('desde_id')
+    .optional()
+    .isInt({ min: 0 })
+    .withMessage('desde_id inválido'),
+  query('limit')
+    .optional()
+    .isInt({ min: 1, max: 100 })
+    .withMessage('limit debe estar entre 1 y 100'),
+];
+
+const syncRevisionValidaciones = [
+  body('estado')
+    .isIn(['pendiente', 'revisado'])
+    .withMessage('Estado de revisión inválido'),
+];
+
+const syncProductoAplicarValidaciones = [
+  body('evento_uid').notEmpty().isString().isLength({ max: 120 }).withMessage('evento_uid es requerido'),
+  body('payload').isObject().withMessage('payload debe ser un objeto'),
+];
+
 // Validaciones para reportes
 const reportesValidaciones = [
-  body('desde')
+  query('desde')
     .optional()
     .isISO8601()
     .withMessage('Fecha desde inválida'),
-  body('hasta')
+  query('hasta')
     .optional()
     .isISO8601()
     .withMessage('Fecha hasta inválida'),
@@ -160,17 +184,161 @@ router.post('/push', requireAuth, validate(syncPushValidaciones), (req, res) => 
   }
 });
 
-// GET /sync/pull - (futuro) devolver cambios desde la nube hacia una instalación local
-router.get('/pull', requireAuth, (req, res) => {
+router.post('/productos/apply', requireAuth, validate(syncProductoAplicarValidaciones), (req, res) => {
+  const usuario = req.usuario;
+  if (!usuario?.empresa_id) {
+    return res.status(400).json({ error: 'Solo usuarios de empresa pueden sincronizar productos' });
+  }
+
+  try {
+    const aplicar = req.body.payload?.operacion === 'actualizar'
+      ? aplicarActualizacionProducto
+      : aplicarCreacionProducto;
+    const resultado = aplicar({
+      empresaId: usuario.empresa_id,
+      eventoUid: req.body.evento_uid,
+      payload: req.body.payload,
+      usuarioId: usuario.id || null,
+    });
+
+    if (resultado.estado === 'aplicado') return res.status(201).json({ success: true, ...resultado });
+    if (resultado.estado === 'duplicado') return res.json({ success: true, ...resultado });
+    if (resultado.estado === 'conflicto_empresa') return res.status(409).json({ error: 'El evento pertenece a otra empresa' });
+    if (resultado.estado === 'conflicto') return res.status(409).json({ error: resultado.detalle || 'Conflicto aplicando producto' });
+    return res.status(400).json({ error: resultado.detalle || 'Datos de producto inválidos' });
+  } catch (err) {
+    logger.error('Error aplicando producto offline:', { message: err.message, stack: err.stack });
+    return res.status(500).json({ error: 'No se pudo aplicar el producto' });
+  }
+});
+
+router.post('/ajustes/apply', requireAuth, validate(syncProductoAplicarValidaciones), (req, res) => {
+  const usuario = req.usuario;
+  if (!usuario?.empresa_id) {
+    return res.status(400).json({ error: 'Solo usuarios de empresa pueden sincronizar ajustes' });
+  }
+
+  try {
+    const resultado = aplicarAjusteStock({
+      empresaId: usuario.empresa_id,
+      eventoUid: req.body.evento_uid,
+      payload: req.body.payload,
+      usuarioId: usuario.id || null,
+    });
+    if (resultado.estado === 'aplicado') return res.status(201).json({ success: true, ...resultado });
+    if (resultado.estado === 'duplicado') return res.json({ success: true, ...resultado });
+    if (resultado.estado === 'conflicto_empresa') return res.status(409).json({ error: 'El evento pertenece a otra empresa' });
+    if (resultado.estado === 'conflicto') return res.status(409).json({ error: resultado.detalle || 'Conflicto aplicando ajuste' });
+    return res.status(400).json({ error: resultado.detalle || 'Datos de ajuste inválidos' });
+  } catch (err) {
+    logger.error('Error aplicando ajuste offline:', { message: err.message, stack: err.stack });
+    return res.status(500).json({ error: 'No se pudo aplicar el ajuste' });
+  }
+});
+
+// GET /sync/pull - devolver eventos pendientes desde la nube hacia una instalación local
+router.get('/pull', requireAuth, requireRole('admin', 'admin_empresa'), validate(syncPullValidaciones), (req, res) => {
   const usuario = req.usuario;
 
   if (!usuario || !usuario.empresa_id) {
     return res.status(400).json({ error: 'Solo usuarios de empresa pueden sincronizar datos' });
   }
 
-  // Por ahora no implementamos lógica de envío de cambios desde la nube.
-  // Se deja el endpoint preparado para extender en fases siguientes.
-  res.json({ success: true, eventos: [] });
+  const desdeId = Number.parseInt(req.query.desde_id || '0', 10) || 0;
+  const limit = Math.min(Number.parseInt(req.query.limit || '50', 10) || 50, 100);
+
+  try {
+    const rows = db.prepare(`
+      SELECT id, origen, evento_uid, tipo, entidad, payload_original, aplicado_en,
+        revision_estado, revisado_en, revisado_por
+      FROM sync_inbox
+      WHERE empresa_id = ? AND id > ?
+      ORDER BY id ASC
+      LIMIT ?
+    `).all(usuario.empresa_id, desdeId, limit + 1);
+
+    const hasMore = rows.length > limit;
+    const page = hasMore ? rows.slice(0, limit) : rows;
+    const eventos = page.map((row) => {
+      let payload = {};
+      try {
+        payload = row.payload_original ? JSON.parse(row.payload_original) : {};
+      } catch (_) { }
+      return {
+        cursor: row.id,
+        origen: row.origen,
+        evento_uid: row.evento_uid,
+        tipo: row.tipo,
+        entidad: row.entidad,
+        payload,
+        aplicado_en: row.aplicado_en,
+        revision_estado: row.revision_estado || 'pendiente',
+        revisado_en: row.revisado_en,
+        revisado_por: row.revisado_por,
+      };
+    });
+
+    res.json({
+      success: true,
+      eventos,
+      next_cursor: eventos.length ? eventos[eventos.length - 1].cursor : desdeId,
+      has_more: hasMore,
+    });
+  } catch (err) {
+    logger.error('Error en /sync/pull:', { message: err.message, stack: err.stack });
+    res.status(500).json({ error: 'Error al obtener sincronización pendiente' });
+  }
+});
+
+router.patch('/events/:eventoUid/revision', requireAuth, requireRole('admin', 'admin_empresa'), validate(syncRevisionValidaciones), (req, res) => {
+  const usuario = req.usuario;
+  const eventoUid = String(req.params.eventoUid || '').trim();
+  const estado = String(req.body?.estado || '').trim();
+
+  if (!usuario?.empresa_id || !eventoUid) {
+    return res.status(400).json({ error: 'Evento inválido' });
+  }
+
+  try {
+    const info = db.prepare(`
+      UPDATE sync_inbox
+      SET revision_estado = ?,
+          revisado_en = CASE WHEN ? = 'revisado' THEN datetime('now') ELSE NULL END,
+          revisado_por = CASE WHEN ? = 'revisado' THEN ? ELSE NULL END
+      WHERE empresa_id = ? AND evento_uid = ?
+    `).run(estado, estado, estado, usuario.id || null, usuario.empresa_id, eventoUid);
+
+    if (!info.changes) return res.status(404).json({ error: 'Evento no encontrado' });
+    return res.json({ success: true, evento_uid: eventoUid, revision_estado: estado });
+  } catch (err) {
+    logger.error('Error actualizando revisión de sync:', { message: err.message, stack: err.stack });
+    return res.status(500).json({ error: 'No se pudo actualizar la revisión del evento' });
+  }
+});
+
+router.patch('/events/revision-all', requireAuth, requireRole('admin', 'admin_empresa'), validate(syncRevisionValidaciones), (req, res) => {
+  const usuario = req.usuario;
+  const estado = String(req.body?.estado || '').trim();
+
+  if (!usuario?.empresa_id) {
+    return res.status(400).json({ error: 'Empresa inválida' });
+  }
+
+  try {
+    const info = db.prepare(`
+      UPDATE sync_inbox
+      SET revision_estado = ?,
+          revisado_en = CASE WHEN ? = 'revisado' THEN datetime('now') ELSE NULL END,
+          revisado_por = CASE WHEN ? = 'revisado' THEN ? ELSE NULL END
+      WHERE empresa_id = ?
+        AND (? != 'revisado' OR revision_estado != 'revisado')
+    `).run(estado, estado, estado, usuario.id || null, usuario.empresa_id, estado);
+
+    return res.json({ success: true, actualizados: info.changes, revision_estado: estado });
+  } catch (err) {
+    logger.error('Error actualizando revisión masiva de sync:', { message: err.message, stack: err.stack });
+    return res.status(500).json({ error: 'No se pudo actualizar la revisión de los eventos' });
+  }
 });
 
 // GET /sync/reportes/empresas-diario - resumen tipo "Drive" por empresa (solo superadmin)

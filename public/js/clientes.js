@@ -1,7 +1,8 @@
-import { obtenerClientesFirebase, upsertClienteFirebase, eliminarClienteFirebasePorCedula, eliminarClienteFirebasePorId } from './firebase-sync.js';
+import { obtenerClientesFirebase, guardarClienteParaSync, eliminarClienteParaSync } from './firebase-sync.js';
 import { showToast } from './app-utils.js';
 import { apiFetchJson } from './app-api.js';
 import { formatNumber } from './format-utils.js';
+import { obtenerClientesLocales, guardarClienteLocal } from './db-local.js';
 
 console.log('clientes.js v2.0 cargado - con autenticación');
 
@@ -104,12 +105,11 @@ async function cargarHistorial() {
 async function loadClientes() {
     try {
         clientes = await obtenerClientesFirebase();
+        await Promise.allSettled(clientes.map((cliente) => cliente.cedula ? guardarClienteLocal(cliente) : Promise.resolve()));
     } catch (err) {
         console.error('No se pudieron obtener clientes', err);
-        const msg = err && err.message
-            ? err.message
-            : 'No se pudieron obtener clientes';
-        showToast(msg, 'error');
+        clientes = await obtenerClientesLocales();
+        showToast(navigator.onLine ? 'No se pudo consultar Firebase; mostrando caché local.' : 'Modo offline: mostrando clientes guardados localmente.', 'info');
     }
     renderTabla(buscar.value.trim());
 }
@@ -128,8 +128,8 @@ async function guardarCliente() {
         return;
     }
     try {
-        await upsertClienteFirebase(cliente);
-        showToast('Guardado/actualizado', 'success');
+        await guardarClienteParaSync(cliente);
+        showToast(navigator.onLine ? 'Guardado/actualizado' : 'Cliente guardado offline; se sincronizará al reconectar.', 'success');
         await loadClientes();
         fillForm(null);
     } catch (err) {
@@ -146,12 +146,8 @@ async function eliminarCliente() {
         return;
     }
     try {
-        if (cedula) {
-            await eliminarClienteFirebasePorCedula(cedula);
-        } else if (sel && sel.id) {
-            await eliminarClienteFirebasePorId(sel.id);
-        }
-        showToast('Cliente eliminado', 'success');
+        await eliminarClienteParaSync({ cedula, id: sel?.id || null });
+        showToast(navigator.onLine ? 'Cliente eliminado' : 'Cliente eliminado localmente; se sincronizará al reconectar.', 'success');
         await loadClientes();
         fillForm(null);
     } catch (err) {

@@ -16,6 +16,9 @@ export async function apiFetchJson(url, options = {}) {
             data = await res.text().catch(() => null);
         }
         if (!res.ok) {
+            if (res.status === 401 && !String(url).includes('/auth/verificar')) {
+                window.location.replace('/login');
+            }
             const isHtmlError = typeof data === 'string' && /<!doctype html>|<html/i.test(data);
             const baseMsg = (data && data.error)
                 ? data.error

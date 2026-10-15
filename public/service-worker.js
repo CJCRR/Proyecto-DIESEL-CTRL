@@ -20,7 +20,7 @@ const urlsToCache = [
 
 // Utilidades mínimas de IndexedDB dentro del SW (evitar importScripts)
 const SW_DB_NAME = 'DieselCtrlDB';
-const SW_DB_VERSION = 2;
+const SW_DB_VERSION = 6;
 const SW_STORE_VENTAS = 'ventas_pendientes';
 
 function swAbrirIndexedDB() {

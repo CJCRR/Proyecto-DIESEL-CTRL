@@ -3,6 +3,8 @@ import { getFirstAllowedRoute, getRouteModuleKey, userHasModulePermission } from
 
 // Protección de autenticación para todas las páginas
 (function () {
+  document.documentElement.classList.add('auth-checking');
+
   // Forzar uso de cookies httpOnly (no tokens en localStorage)
   try { localStorage.removeItem('auth_token'); } catch { }
 
@@ -23,6 +25,7 @@ import { getFirstAllowedRoute, getRouteModuleKey, userHasModulePermission } from
 
   // Verificar si estamos en la página de login: ahí no aplicamos guardas
   if (window.location.pathname.startsWith('/login')) {
+    document.documentElement.classList.remove('auth-checking');
     return;
   }
 
@@ -493,29 +496,38 @@ import { getFirstAllowedRoute, getRouteModuleKey, userHasModulePermission } from
   function redirectLogin() {
     localStorage.removeItem('auth_user');
     clearTrialSessionFlags();
-    window.location.href = '/login';
+    document.documentElement.classList.add('auth-checking');
+    window.location.replace('/login');
+  }
+
+  function markAuthReady() {
+    document.documentElement.classList.remove('auth-checking');
+  }
+
+  function handleVerifiedUser(u) {
+    if (!applyRoleGuards(u)) return;
+    markAuthReady();
+    mostrarModalTrial(u);
+    actualizarPillSesion(u);
+    mostrarAlertaSuspensionPago(u);
   }
 
   if (storedUser) {
     if (!applyRoleGuards(storedUser)) return;
     verificarSesion()
-      .then((u) => {
-        if (!applyRoleGuards(u)) return;
-        mostrarModalTrial(u);
-        actualizarPillSesion(u);
-        mostrarAlertaSuspensionPago(u);
-      })
+      .then(handleVerifiedUser)
       .catch(() => redirectLogin());
   } else {
     verificarSesion()
-      .then((u) => {
-        if (!applyRoleGuards(u)) return;
-        mostrarModalTrial(u);
-        actualizarPillSesion(u);
-        mostrarAlertaSuspensionPago(u);
-      })
+      .then(handleVerifiedUser)
       .catch(() => redirectLogin());
   }
+
+  window.addEventListener('pageshow', (event) => {
+    if (!event.persisted) return;
+    document.documentElement.classList.add('auth-checking');
+    verificarSesion().then(handleVerifiedUser).catch(() => redirectLogin());
+  });
 
   function applyNavGuards() {
     const drawer = document.getElementById('drawer');
@@ -630,6 +642,7 @@ import { getFirstAllowedRoute, getRouteModuleKey, userHasModulePermission } from
         }
 
         document.getElementById('btn-logout').addEventListener('click', async () => {
+          document.documentElement.classList.add('auth-checking');
           try {
             await apiFetchJson('/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
           } catch (err) {
@@ -639,7 +652,7 @@ import { getFirstAllowedRoute, getRouteModuleKey, userHasModulePermission } from
           localStorage.removeItem('auth_token');
           localStorage.removeItem('auth_user');
           clearTrialSessionFlags();
-          window.location.href = '/login';
+          window.location.replace('/login');
         });
       }
     }
@@ -666,18 +679,19 @@ import { getFirstAllowedRoute, getRouteModuleKey, userHasModulePermission } from
     applyNavGuards,
     getRedirectRoute: () => getRedirectRouteForUser(JSON.parse(localStorage.getItem('auth_user') || 'null')),
     logout: () => {
+      document.documentElement.classList.add('auth-checking');
       try {
         apiFetchJson('/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) })
           .catch(() => { })
           .finally(() => {
             localStorage.removeItem('auth_user');
             clearTrialSessionFlags();
-            window.location.href = '/login';
+            window.location.replace('/login');
           });
       } catch {
         localStorage.removeItem('auth_user');
         clearTrialSessionFlags();
-        window.location.href = '/login';
+        window.location.replace('/login');
       }
     }
   };

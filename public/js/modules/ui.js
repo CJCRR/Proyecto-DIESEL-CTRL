@@ -3,12 +3,84 @@
 import { escapeHtml, showToast } from '../app-utils.js';
 import { apiFetchJson } from '../app-api.js';
 import { upsertClienteFirebase, obtenerClientesFirebase, sincronizarVentasPendientes } from '../firebase-sync.js';
-import { guardarClienteLocal, obtenerClientesLocales } from '../db-local.js';
+import { guardarClienteLocal, obtenerClientesLocales, obtenerEventosSyncLocales, contarEventosSyncLocales } from '../db-local.js';
 import { cargarHistorialDevoluciones, actualizarSyncPendientes } from './sales.js';
+import { sincronizarEventosRemotos, marcarEventoRemotoRevisado, marcarTodosLosEventosRemotosRevisados, sincronizarProductosPendientes } from '../sync-client.js';
 
 let clientesFrecuentesCache = [];
 let isOnline = navigator.onLine;
 const statusIndicator = document.createElement('div');
+const usuarioActual = (() => {
+	try { return JSON.parse(localStorage.getItem('auth_user') || 'null'); } catch (_) { return null; }
+})();
+const puedeVerBandejaRemota = ['admin', 'admin_empresa'].includes(usuarioActual?.rol);
+let eventosRemotosCount = 0;
+
+function actualizarIndicadorRemotos() {
+	statusIndicator.innerHTML = isOnline
+		? `<i class="fas fa-wifi mr-2"></i> EN LÍNEA${puedeVerBandejaRemota && eventosRemotosCount ? ` · ${eventosRemotosCount} remotos` : ''}`
+		: '<i class="fas fa-wifi-slash mr-2"></i> MODO OFFLINE';
+}
+
+async function mostrarEventosRemotos() {
+	const eventos = (await obtenerEventosSyncLocales()).filter((evento) => evento.revision_estado !== 'revisado');
+	const modal = document.createElement('div');
+	modal.className = 'fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4';
+	modal.innerHTML = `
+		<section class="w-full max-w-2xl max-h-[80vh] overflow-hidden rounded-2xl bg-white shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="sync-remotos-titulo">
+			<header class="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+				<div><h2 id="sync-remotos-titulo" class="font-black text-slate-800">Eventos remotos</h2><p class="text-xs text-slate-500">Solo lectura · ${eventos.length} mostrados</p></div>
+				<button type="button" data-close-sync class="rounded-lg px-3 py-2 text-slate-500 hover:bg-slate-100" aria-label="Cerrar">&times;</button>
+			</header>
+			${eventos.some((evento) => evento.revision_estado !== 'revisado') ? '<div class="flex justify-end border-b border-slate-100 px-5 py-3"><button type="button" data-review-all class="rounded-lg bg-slate-900 px-3 py-2 text-[10px] font-bold text-white">Marcar todo como revisado</button></div>' : ''}
+			<div class="max-h-[65vh] overflow-y-auto p-4">
+				${eventos.length ? eventos.map((evento) => `
+					<article class="mb-3 rounded-xl border border-slate-200 p-3 text-xs">
+						<div class="flex flex-wrap gap-2 font-bold text-slate-700"><span>${escapeHtml(evento.tipo || 'sin tipo')}</span><span class="text-slate-400">${escapeHtml(evento.entidad || 'sin entidad')}</span><span class="text-slate-400">${escapeHtml(evento.origen || 'sin origen')}</span></div>
+						<pre class="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words text-[11px] text-slate-500">${escapeHtml(JSON.stringify(evento.payload || {}, null, 2))}</pre>
+						${evento.revision_estado === 'revisado' ? '<span class="text-[10px] font-bold text-emerald-600">REVISADO</span>' : `<button type="button" data-review-event="${escapeHtml(evento.evento_uid)}" class="mt-2 rounded-lg bg-slate-900 px-3 py-1.5 text-[10px] font-bold text-white">Marcar revisado</button>`}
+					</article>
+				`).join('') : '<p class="py-8 text-center text-sm text-slate-500">No hay eventos remotos almacenados.</p>'}
+			</div>
+		</section>`;
+	modal.addEventListener('click', (event) => {
+		const reviewAllButton = event.target.closest('[data-review-all]');
+		if (reviewAllButton) {
+			event.stopPropagation();
+			reviewAllButton.disabled = true;
+			reviewAllButton.textContent = 'Guardando...';
+			marcarTodosLosEventosRemotosRevisados()
+				.then((respuesta) => {
+					reviewAllButton.textContent = `Revisados: ${respuesta.actualizados || 0}`;
+					modal.querySelectorAll('[data-review-event]').forEach((button) => {
+						button.outerHTML = '<span class="mt-2 inline-block text-[10px] font-bold text-emerald-600">REVISADO</span>';
+					});
+				})
+				.catch(() => {
+					reviewAllButton.disabled = false;
+					reviewAllButton.textContent = 'Reintentar';
+				});
+			return;
+		}
+		const reviewButton = event.target.closest('[data-review-event]');
+		if (reviewButton) {
+			event.stopPropagation();
+			reviewButton.disabled = true;
+			reviewButton.textContent = 'Guardando...';
+			marcarEventoRemotoRevisado(reviewButton.dataset.reviewEvent)
+				.then(() => {
+					reviewButton.outerHTML = '<span class="mt-2 inline-block text-[10px] font-bold text-emerald-600">REVISADO</span>';
+				})
+				.catch(() => {
+					reviewButton.disabled = false;
+					reviewButton.textContent = 'Reintentar';
+				});
+			return;
+		}
+			if (event.target === modal || event.target.closest('[data-close-sync]')) modal.remove();
+		});
+	document.body.appendChild(modal);
+}
 
 export function initOfflineUI() {
 	statusIndicator.id = 'status-indicator';
@@ -17,11 +89,26 @@ export function initOfflineUI() {
 		? '<i class="fas fa-wifi mr-2"></i> EN LÍNEA'
 		: '<i class="fas fa-wifi-slash mr-2"></i> MODO OFFLINE';
 	document.body.appendChild(statusIndicator);
+	if (puedeVerBandejaRemota) {
+		statusIndicator.title = 'Ver eventos remotos descargados';
+		statusIndicator.addEventListener('click', () => mostrarEventosRemotos().catch((err) => console.warn('No se pudieron mostrar eventos remotos', err)));
+		contarEventosSyncLocales().then((count) => {
+			eventosRemotosCount = count;
+			actualizarIndicadorRemotos();
+		}).catch(() => {});
+		window.addEventListener('sync-status', (event) => {
+			if (!['pull-complete', 'review-updated'].includes(event.detail?.type)) return;
+			contarEventosSyncLocales().then((count) => {
+				eventosRemotosCount = count;
+				actualizarIndicadorRemotos();
+			}).catch(() => {});
+		});
+	}
 
 	window.addEventListener('online', async () => {
 		isOnline = true;
 		statusIndicator.className = 'fixed bottom-4 right-4 px-4 py-2 rounded-full text-xs font-bold bg-green-500 text-white shadow-lg';
-		statusIndicator.innerHTML = '<i class="fas fa-wifi mr-2"></i> EN LÍNEA';
+			actualizarIndicadorRemotos();
 		showToast('¡Conexión restablecida! Intentando sincronizar pendientes...', 'success', 4000);
 		// Sincronizar ventas pendientes (IndexedDB + Firebase). El SW también
 		// puede sincronizar, pero esta llamada es idempotente a nivel de datos.
@@ -29,6 +116,8 @@ export function initOfflineUI() {
 			if (typeof sincronizarVentasPendientes === 'function') {
 				await sincronizarVentasPendientes();
 			}
+			await sincronizarEventosRemotos();
+			await sincronizarProductosPendientes();
 		} catch (err) {
 			console.warn('No se pudo disparar sync al reconectar', err);
 		}
@@ -42,6 +131,15 @@ export function initOfflineUI() {
 		showToast('Estás en modo offline. Las ventas se guardarán localmente y se sincronizarán al reconectar.', 'info', 6000);
 		actualizarSyncPendientes();
 	});
+
+	if (isOnline) {
+		sincronizarEventosRemotos().catch((err) => {
+			console.warn('No se pudieron descargar eventos remotos', err);
+		});
+		sincronizarProductosPendientes().catch((err) => {
+			console.warn('No se pudieron sincronizar productos pendientes', err);
+		});
+	}
 }
 
 export function initSyncBackupUI() {
@@ -315,7 +413,15 @@ async function loadClientes() {
 			list = JSON.parse(localStorage.getItem('clientes_frecuentes_v2') || '[]');
 		}
 	}
-	clientesFrecuentesCache = list || [];
+	const vistos = new Set();
+	clientesFrecuentesCache = (list || []).filter((cliente) => {
+		const cedula = String(cliente?.cedula || '').toUpperCase().replace(/\s+/g, '');
+		const nombre = String(cliente?.nombre || cliente?.cliente || '').trim().toUpperCase();
+		const clave = cedula ? `cedula:${cedula}` : (nombre ? `nombre:${nombre}` : `id:${cliente?.id || ''}`);
+		if (vistos.has(clave)) return false;
+		vistos.add(clave);
+		return true;
+	});
 }
 
 async function upsertClienteDesdeFormulario() {

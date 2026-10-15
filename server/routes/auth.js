@@ -19,7 +19,7 @@ function generarToken() {
   return crypto.randomBytes(32).toString('hex');
 }
 
-const DEFAULT_SESSION_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000;
+const DEFAULT_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_MAX_AGE_MS = (() => {
   const raw = Number(process.env.SESSION_MAX_AGE_MS);
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_SESSION_MAX_AGE_MS;
@@ -452,6 +452,55 @@ router.get('/verificar', (req, res) => {
   } catch (err) {
     logger.error('Error verificando sesión:', { message: err.message, stack: err.stack, url: req.originalUrl });
     res.status(500).json({ error: 'Error al verificar sesión' });
+  }
+});
+
+function parseTourPreferences(raw) {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+// GET /auth/tour-preferences - Preferencias del tour del usuario autenticado
+router.get('/tour-preferences', requireAuth, (req, res) => {
+  try {
+    const row = db.prepare('SELECT tour_preferences FROM usuarios WHERE id = ? AND activo = 1')
+      .get(req.usuario.id);
+    if (!row) return res.status(404).json({ error: 'Usuario no encontrado' });
+    res.json({ preferences: parseTourPreferences(row.tour_preferences) });
+  } catch (err) {
+    logger.error('Error obteniendo preferencias del tour:', { message: err.message, stack: err.stack });
+    res.status(500).json({ error: 'No se pudieron obtener las preferencias del tour' });
+  }
+});
+
+// PATCH /auth/tour-preferences - Actualizar el estado de un tour del usuario
+router.patch('/tour-preferences', requireAuth, (req, res) => {
+  const { id, seen } = req.body || {};
+  const tourId = String(id || '').trim();
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(tourId) || typeof seen !== 'boolean') {
+    return res.status(400).json({ error: 'Preferencia de tour inválida' });
+  }
+
+  try {
+    const row = db.prepare('SELECT tour_preferences FROM usuarios WHERE id = ? AND activo = 1')
+      .get(req.usuario.id);
+    if (!row) return res.status(404).json({ error: 'Usuario no encontrado' });
+
+    const preferences = parseTourPreferences(row.tour_preferences);
+    if (seen) preferences[tourId] = true;
+    else delete preferences[tourId];
+
+    db.prepare('UPDATE usuarios SET tour_preferences = ? WHERE id = ?')
+      .run(JSON.stringify(preferences), req.usuario.id);
+    res.json({ success: true, preferences });
+  } catch (err) {
+    logger.error('Error actualizando preferencias del tour:', { message: err.message, stack: err.stack });
+    res.status(500).json({ error: 'No se pudieron actualizar las preferencias del tour' });
   }
 });
 

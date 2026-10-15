@@ -1,4 +1,4 @@
-import { sincronizarVentasPendientes } from './firebase-sync.js';
+import { sincronizarVentasPendientes } from './firebase-sync.js?v=20261015-sales1';
 import { authFetch, apiFetchJson } from './app-api.js';
 import { escapeHtml, showToast } from './app-utils.js';
 import { formatNumber } from './format-utils.js';
@@ -32,6 +32,13 @@ const CATALOGO_WARM_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 const tablaCuerpo = document.getElementById('venta-items-cuerpo');
 const btnVender = document.getElementById('btnVender');
+if (btnVender) {
+    btnVender.dataset.listenerReady = '1';
+    btnVender.addEventListener('click', (event) => {
+        event.preventDefault();
+        void registrarVenta();
+    });
+}
 // Toast container
 
 function setupKeyboardShortcuts() {
@@ -664,6 +671,7 @@ async function registrarPresupuesto() {
     const tasa = parseFloat(document.getElementById('v_tasa').value);
     const descuento = parseFloat(document.getElementById('v_desc') ? document.getElementById('v_desc').value : 0) || 0;
     const notas = document.getElementById('v_ref') ? document.getElementById('v_ref').value.trim() : '';
+    const metodoPago = document.getElementById('v_metodo')?.value || '';
     let nivelPrecio = 'base';
     try {
         if (window.currentPriceLevelKey) nivelPrecio = String(window.currentPriceLevelKey);
@@ -702,7 +710,7 @@ async function registrarPresupuesto() {
         const res = await apiFetchJson('/presupuestos', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items, cliente, cedula, telefono, tasa_bcv: tasa, descuento, notas, nivel_precio: nivelPrecio })
+            body: JSON.stringify({ items, cliente, cedula, telefono, tasa_bcv: tasa, descuento, notas, metodo_pago: metodoPago, nivel_precio: nivelPrecio })
         });
         showToast('Presupuesto guardado', 'success');
         finalizarVentaUI();
@@ -740,12 +748,25 @@ async function ensureNotaTemplateLoaded() {
     if (window.NotaTemplate && window.NotaTemplate.layout === layout && typeof window.NotaTemplate.buildNotaHTML === 'function') return;
     await new Promise((resolve, reject) => {
         const existing = document.getElementById(targetId);
-        if (existing) { existing.onload = resolve; existing.onerror = reject; return; }
+        if (existing) {
+            existing.remove();
+        }
         const s = document.createElement('script');
         s.id = targetId;
         s.src = targetSrc;
-        s.onload = resolve;
-        s.onerror = reject;
+        const timeout = setTimeout(() => reject(new Error('Tiempo agotado cargando la plantilla de nota')), 5000);
+        s.onload = () => {
+            clearTimeout(timeout);
+            if (window.NotaTemplate && window.NotaTemplate.layout === layout && typeof window.NotaTemplate.buildNotaHTML === 'function') {
+                resolve();
+            } else {
+                reject(new Error('La plantilla de nota no pudo inicializarse'));
+            }
+        };
+        s.onerror = () => {
+            clearTimeout(timeout);
+            reject(new Error('No se pudo cargar la plantilla de nota'));
+        };
         document.head.appendChild(s);
     });
 }

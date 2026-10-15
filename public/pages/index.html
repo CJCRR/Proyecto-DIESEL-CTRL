@@ -312,7 +312,7 @@
 
                     <!-- Botones de sincronización/backup movidos al header; backup eliminado aquí -->
 
-                    <button id="btnVender" onclick="registrarVenta()" class="cssbuttons-io-button">
+                    <button id="btnVender" type="button" onclick="if (!this.dataset.listenerReady && window.registrarVenta) window.registrarVenta()" class="cssbuttons-io-button">
                         <span class="cssbtn-label">Registrar venta</span>
                         <span class="icon" aria-hidden="true">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
@@ -351,11 +351,11 @@
     <script type="module" src="/js/theme.js"></script>
     <script src="/js/layout-shell.js"></script>
     <script type="module" src="/config/firebase-config.js"></script>
-    <script type="module" src="/js/firebase-sync.js"></script>
+    <script type="module" src="/js/firebase-sync.js?v=20261015-sales1"></script>
     <script type="module" src="/js/alerts.js"></script>
     <script src="/js/layout-nav.js"></script>
     <script src="/js/drawer.js"></script>
-    <script type="module" src="/js/app.js?v=20260829c"></script>
+    <script type="module" src="/js/app.js?v=20261015d"></script>
 </body>
 
 </html>
