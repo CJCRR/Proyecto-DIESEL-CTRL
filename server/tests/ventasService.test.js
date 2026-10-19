@@ -250,4 +250,109 @@ describe('ventasService.registrarVenta', () => {
       });
     }).toThrow(/otra empresa/i);
   });
+
+  test('producto sin depósito asignado vende usando el principal automáticamente', () => {
+    const empresaId = 1;
+
+    const depInfo = db
+      .prepare(
+        'INSERT INTO depositos (empresa_id, nombre, codigo, es_principal, activo) VALUES (?,?,?,?,1)'
+      )
+      .run(empresaId, 'Dep Principal Auto', 'DPA', 1);
+    const depositoId = depInfo.lastInsertRowid;
+
+    const prod = db
+      .prepare(
+        'INSERT INTO productos (codigo, descripcion, precio_usd, costo_usd, stock, empresa_id, deposito_id) VALUES (?,?,?,?,?,?,?)'
+      )
+      .run('SIN-DEP', 'Producto Sin Depósito', 10, 5, 4, empresaId, null);
+
+    const { ventaId } = registrarVenta({
+      items: [{ codigo: 'SIN-DEP', cantidad: 1 }],
+      cliente: 'Cliente Sin Depósito',
+      vendedor: 'Vendedor 1',
+      tasa_bcv: 10,
+      descuento: 0,
+      metodo_pago: 'EFECTIVO',
+      usuario_id: null,
+      credito: false,
+      iva_pct: 0,
+      empresa_id: empresaId,
+    });
+
+    expect(ventaId).toBeDefined();
+
+    const producto = db
+      .prepare('SELECT stock, deposito_id FROM productos WHERE id = ?')
+      .get(prod.lastInsertRowid);
+    // El producto queda asignado al depósito principal para futuras ventas
+    expect(Number(producto.deposito_id)).toBe(Number(depositoId));
+    expect(Number(producto.stock)).toBe(3); // 4 - 1
+
+    const detalle = db
+      .prepare('SELECT deposito_id FROM venta_detalle WHERE venta_id = ?')
+      .get(ventaId);
+    expect(Number(detalle.deposito_id)).toBe(Number(depositoId));
+
+    // El stock legacy (sin filas en stock_por_deposito) se reparte en el principal
+    const stockDep = db
+      .prepare('SELECT cantidad FROM stock_por_deposito WHERE producto_id = ? AND deposito_id = ?')
+      .get(prod.lastInsertRowid, depositoId);
+    expect(Number(stockDep.cantidad)).toBe(3); // 4 repartidas - 1 vendida
+  });
+
+  test('producto sin depósito asignado vende desde el depósito donde tiene stock', () => {
+    const empresaId = 1;
+
+    const depPrincipalId = db
+      .prepare(
+        'INSERT INTO depositos (empresa_id, nombre, codigo, es_principal, activo) VALUES (?,?,?,?,1)'
+      )
+      .run(empresaId, 'Dep Principal Stock', 'DPS', 1).lastInsertRowid;
+    const depSecundarioId = db
+      .prepare(
+        'INSERT INTO depositos (empresa_id, nombre, codigo, es_principal, activo) VALUES (?,?,?,?,1)'
+      )
+      .run(empresaId, 'Dep Secundario', 'DSE', 0).lastInsertRowid;
+
+    const prod = db
+      .prepare(
+        'INSERT INTO productos (codigo, descripcion, precio_usd, costo_usd, stock, empresa_id, deposito_id) VALUES (?,?,?,?,?,?,?)'
+      )
+      .run('SIN-DEP-2', 'Producto Stock En Secundario', 10, 5, 5, empresaId, null);
+
+    db.prepare(
+      'INSERT INTO stock_por_deposito (empresa_id, producto_id, deposito_id, cantidad) VALUES (?,?,?,?)'
+    ).run(empresaId, prod.lastInsertRowid, depSecundarioId, 5);
+
+    const { ventaId } = registrarVenta({
+      items: [{ codigo: 'SIN-DEP-2', cantidad: 2 }],
+      cliente: 'Cliente Stock Secundario',
+      vendedor: 'Vendedor 1',
+      tasa_bcv: 10,
+      descuento: 0,
+      metodo_pago: 'EFECTIVO',
+      usuario_id: null,
+      credito: false,
+      iva_pct: 0,
+      empresa_id: empresaId,
+    });
+
+    expect(ventaId).toBeDefined();
+
+    const producto = db
+      .prepare('SELECT stock, deposito_id FROM productos WHERE id = ?')
+      .get(prod.lastInsertRowid);
+    expect(Number(producto.deposito_id)).toBe(Number(depSecundarioId));
+
+    const stockSec = db
+      .prepare('SELECT cantidad FROM stock_por_deposito WHERE producto_id = ? AND deposito_id = ?')
+      .get(prod.lastInsertRowid, depSecundarioId);
+    expect(Number(stockSec.cantidad)).toBe(3); // 5 - 2
+
+    const stockPrincipal = db
+      .prepare('SELECT cantidad FROM stock_por_deposito WHERE producto_id = ? AND deposito_id = ?')
+      .get(prod.lastInsertRowid, depPrincipalId);
+    expect(stockPrincipal).toBeUndefined();
+  });
 });

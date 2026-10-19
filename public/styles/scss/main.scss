@@ -1,5 +1,7 @@
 @use './modules/toast';
 @use './modules/nav';
+@use './modules/focus';
+@use './modules/pos-cart';
 // Archivo principal de SCSS para importar los estilos de cada página
 @use './page/inventario';
 @use './page/ajustes';

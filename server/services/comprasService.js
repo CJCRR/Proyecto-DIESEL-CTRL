@@ -1,5 +1,6 @@
 const db = require('../db');
 const { appendEmpresaIdFilter } = require('./empresaUtils');
+const { resolveDepositForProduct } = require('./depositosUtils');
 
 const { validationError } = require('./validationUtils');
 const MAX_TEXT = 400;
@@ -237,10 +238,18 @@ function crearCompra(payload = {}, usuario) {
       updateProdStock.run(nuevoStockTotal, costoParaActualizar, marca, precioParaActualizar, prod.id);
 
       // Permitir que cada item de compra indique explícitamente el depósito destino.
-      // Si no viene depósito en el payload, conservar el comportamiento anterior
-      // usando el deposito_id del producto.
+      // Si no viene depósito en el payload, usar el deposito_id del producto; y si el
+      // producto no tiene depósito asignado, asignarle automáticamente el principal
+      // (o el depósito donde ya tenga stock) para que la entrada quede registrada ahí.
       const itemDepositoId = raw.deposito_id != null ? parseInt(raw.deposito_id, 10) || null : null;
-      const depositoId = itemDepositoId || prod.deposito_id;
+      let depositoId = itemDepositoId || prod.deposito_id;
+      if (!depositoId) {
+        depositoId = resolveDepositForProduct({ empresaId, productoId: prod.id });
+        if (depositoId) {
+          db.prepare('UPDATE productos SET deposito_id = ? WHERE id = ? AND deposito_id IS NULL')
+            .run(depositoId, prod.id);
+        }
+      }
       if (depositoId) {
         const rowDep = selectStockDep.get(prod.id, depositoId);
         if (rowDep) {

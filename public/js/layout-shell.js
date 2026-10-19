@@ -92,7 +92,7 @@
             '</label>' +
             '</button>' +
             '<div class="app-shell-brand-group flex items-center gap-3 min-w-0">' +
-            '<div class="h-10 w-10 rounded-2xl bg-blue-500/15 flex items-center justify-center ring-1 ring-blue-400/40 shadow-md shadow-blue-900/40">' +
+            '<div class="h-10 w-10 rounded-2xl bg-blue-500/20 flex items-center justify-center ring-1 ring-blue-400/40 shadow-md shadow-blue-900/40">' +
             '<i class="fas ' +
             iconClass +
             ' text-lg text-blue-400"></i>' +

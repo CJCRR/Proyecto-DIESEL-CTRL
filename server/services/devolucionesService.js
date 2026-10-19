@@ -1,6 +1,7 @@
 const db = require('../db');
 const logger = require('./logger');
 const { reconcileComisionMensualParaFecha } = require('./pagosService');
+const { resolveDepositForProduct } = require('./depositosUtils');
 
 const MAX_ITEMS = 200;
 const MAX_TEXT = 120;
@@ -250,6 +251,15 @@ function registrarDevolucion(payload = {}) {
       // de esa venta para este producto, devolver al mismo depósito.
       if (detalleOriginal && detalleOriginal.deposito_id) {
         depositoId = detalleOriginal.deposito_id;
+      }
+      if (!depositoId) {
+        // Producto sin depósito asignado: usar el principal (o el de su stock)
+        // para no perder la mercancía devuelta y dejar el producto consistente.
+        depositoId = resolveDepositForProduct({ empresaId, productoId: producto.id });
+        if (depositoId) {
+          db.prepare('UPDATE productos SET deposito_id = ? WHERE id = ? AND deposito_id IS NULL')
+            .run(depositoId, producto.id);
+        }
       }
       if (depositoId) {
         const rowDep = selectStockDep.get(producto.id, depositoId);

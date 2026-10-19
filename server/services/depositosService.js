@@ -113,9 +113,36 @@ function updateDeposito(id, empresaId, payload = {}) {
   return getDeposito(id, empresaId);
 }
 
+// Persiste automáticamente el desglose por marca de un depósito cuando un producto
+// tiene stock en ese depósito pero nunca se guardó su reparto por marca.
+// Prefiere la marca descriptiva del producto (p.ej. RTC); si no, deja ''.
+// Así el POS encuentra stock por marca sin que el usuario tenga que guardar a mano.
+function autoPersistMarcaBreakdown({ productoId, empresaId, depositoId, total, productoMarca }) {
+  try {
+    if (!productoId || !depositoId) return;
+    const totalNum = Number(total || 0) || 0;
+    if (totalNum <= 0) return;
+
+    const existe = db.prepare(`
+      SELECT COUNT(*) AS c FROM stock_por_deposito_marca
+      WHERE producto_id = ? AND deposito_id = ?
+    `).get(productoId, depositoId);
+    if (existe && existe.c > 0) return;
+
+    const marca = (productoMarca || '').toString().trim();
+    db.prepare(`
+      INSERT INTO stock_por_deposito_marca (empresa_id, producto_id, deposito_id, marca, cantidad)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(empresaId, productoId, depositoId, marca, totalNum);
+  } catch (err) {
+    console.warn('No se pudo persistir desglose por marca automáticamente:', err.message);
+  }
+}
+
 module.exports = {
   listDepositos,
   getDeposito,
   createDeposito,
   updateDeposito,
+  autoPersistMarcaBreakdown,
 };

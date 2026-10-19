@@ -6,8 +6,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Reportes — Nexa CTRL</title>
   <link rel="icon" href="/img/nexa3.ico" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/tailwind.css">
+  <script>try{if(localStorage.getItem('nexa-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
+  <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
   <link rel="stylesheet" href="/styles.css">
   <script src="/js/disable-autocomplete.js"></script>
 </head>
@@ -28,7 +29,7 @@
         </button>
         <div class="app-shell-brand-group flex items-center gap-3 min-w-0">
           <div
-            class="h-10 w-10 rounded-2xl bg-blue-500/15 flex items-center justify-center ring-1 ring-blue-400/40 shadow-md shadow-blue-900/40">
+            class="h-10 w-10 rounded-2xl bg-blue-500/20 flex items-center justify-center ring-1 ring-blue-400/40 shadow-md shadow-blue-900/40">
             <i class="fas fa-chart-line text-lg text-blue-400"></i>
           </div>
           <div class="app-shell-brand-copy min-w-0">
@@ -161,7 +162,7 @@
             <option value="tarjeta">Tarjeta</option>
             <option value="transferencia">Transferencia</option>
             <option value="pago_movil">Pago Móvil</option>
-            <option value="Cambio Devolucion">Cambio Devolucion</option>
+            <option value="Cambio Devolucion">Cambio Devolución</option>
           </select>
         </div>
         <div class="reportes-field reportes-field--full reportes-quick-actions col-span-2 md:col-span-12 grid grid-cols-3 gap-2 items-stretch sm:flex sm:flex-row sm:flex-nowrap sm:items-center">

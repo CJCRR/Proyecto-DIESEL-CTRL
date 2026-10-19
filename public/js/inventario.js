@@ -251,6 +251,16 @@ function reconcileMarcaRowsWithTotal(totalDep, marcas = []) {
         };
     }
 
+    // Ignorar restos de marcas agotadas (cantidad 0): no son un desglose real y no
+    // deben disparar el aviso de "autoajuste" cuando el reparto ya coincide con el stock.
+    rows = rows.filter((row) => (Number(row.cantidad || 0) || 0) > 0);
+    if (!rows.length) {
+        if (totalEsperado > 0) {
+            return { rows: [{ marca: '', cantidad: totalEsperado }], adjusted: true };
+        }
+        return { rows: [], adjusted: false };
+    }
+
     const originalSnapshot = JSON.stringify(rows);
     const currentTotal = rows.reduce((acc, row) => acc + (Number(row.cantidad || 0) || 0), 0);
 
@@ -274,7 +284,6 @@ function reconcileMarcaRowsWithTotal(totalDep, marcas = []) {
         }
     }
 
-    rows = rows.filter((row) => (Number(row.cantidad || 0) || 0) > 0);
     if (!rows.length && totalEsperado > 0) {
         rows = [{ marca: '', cantidad: totalEsperado }];
     }
@@ -462,7 +471,7 @@ function setRebuildHistoryExpanded(expanded) {
 function renderRebuildHistory(items = []) {
     if (!rebuildHistoryList) return;
     if (!Array.isArray(items) || !items.length) {
-        rebuildHistoryList.innerHTML = '<div class="text-[11px] text-slate-400">No hay rebuilds registrados todavía.</div>';
+        rebuildHistoryList.innerHTML = '<div class="text-[11px] text-slate-500">No hay rebuilds registrados todavía.</div>';
         return;
     }
 
@@ -625,7 +634,7 @@ function renderNormalizeMarcasResult(data = {}) {
     }
 
     if (!sections.length) {
-        normalizeMarcasList.innerHTML = '<div class="text-[11px] text-slate-400">No se encontraron cambios ni casos pendientes.</div>';
+        normalizeMarcasList.innerHTML = '<div class="text-[11px] text-slate-500">No se encontraron cambios ni casos pendientes.</div>';
         return;
     }
 
@@ -1534,7 +1543,7 @@ function renderList(items) {
         return 0;
     });
     if (filtered.length === 0) {
-        lista.innerHTML = '<div class="text-sm text-slate-400">Sin resultados</div>';
+        lista.innerHTML = '<div class="text-sm text-slate-500">Sin resultados</div>';
         return;
     }
     lista.innerHTML = '';

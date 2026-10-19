@@ -1,4 +1,5 @@
 const db = require('../db');
+const { resolveDepositForProduct } = require('./depositosUtils');
 
 const MAX_FIELD_LEN = 200;
 
@@ -134,6 +135,12 @@ function aplicarActualizacionProducto({ empresaId, eventoUid, payload, usuarioId
       : (producto.deposito_id ? { id: producto.deposito_id } : null);
     if (depositoSolicitado && !deposito) return { estado: 'conflicto', detalle: 'No existe un depósito válido para la empresa' };
 
+    // Nunca dejar el producto sin depósito: si no vino uno explícito y el producto
+    // no tenía asignado, usar el principal de la empresa (o el de su stock).
+    const depositoFinalId = deposito?.id
+      || resolveDepositForProduct({ empresaId, productoId: producto.id })
+      || null;
+
     db.prepare(`
       INSERT INTO sync_aplicaciones (empresa_id, evento_uid, tipo, entidad, estado)
       VALUES (?, ?, 'producto_actualizado', 'producto', 'pendiente')
@@ -143,9 +150,9 @@ function aplicarActualizacionProducto({ empresaId, eventoUid, payload, usuarioId
       UPDATE productos
       SET codigo = ?, descripcion = ?, precio_usd = ?, costo_usd = ?, categoria = ?, marca = ?, deposito_id = ?
       WHERE id = ? AND empresa_id = ?
-    `).run(codigo, descripcion, precioUsd, costoUsd, categoria, marca, deposito?.id || null, producto.id, empresaId);
+    `).run(codigo, descripcion, precioUsd, costoUsd, categoria, marca, depositoFinalId, producto.id, empresaId);
 
-    if (deposito?.id) {
+    if (depositoFinalId) {
       const stockRow = db.prepare(`
         SELECT id FROM stock_por_deposito WHERE producto_id = ? AND deposito_id = ?
       `).get(producto.id, deposito.id);

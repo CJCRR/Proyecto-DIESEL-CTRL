@@ -1,7 +1,7 @@
 import { sincronizarVentasPendientes } from './firebase-sync.js?v=20261015-sales1';
 import { authFetch, apiFetchJson } from './app-api.js';
 import { escapeHtml, showToast } from './app-utils.js';
-import { formatNumber } from './format-utils.js';
+import { formatNumber, formatAntiguedad } from './format-utils.js';
 import { guardarProductoLocal } from './db-local.js';
 
 import {
@@ -113,7 +113,7 @@ function setTasaUI(tasa, actualizadoEn) {
         const diffHrs = TASA_BCV_UPDATED_POS ? (Date.now() - new Date(TASA_BCV_UPDATED_POS).getTime()) / 36e5 : null;
         const show = diffHrs !== null && diffHrs > 8;
         alertEl.classList.toggle('hidden', !show);
-        if (show) alertEl.textContent = `Tasa sin actualizar hace ${diffHrs.toFixed(1)}h`;
+        if (show) alertEl.textContent = `Tasa sin actualizar hace ${formatAntiguedad(diffHrs)}`;
     }
 }
 
@@ -826,6 +826,10 @@ document.addEventListener('DOMContentLoaded', () => {
         // Limpiar cola legacy de ventas en localStorage (migrado a IndexedDB)
         try { localStorage.removeItem('ventas_pendientes'); } catch {}
     
+    // Esperar a que auth-guard confirme la sesión antes de las primeras llamadas
+    // a la API (evita 401 "No autorizado" por carrera al arrancar).
+    const authReady = window.__authReady || Promise.resolve(null);
+    void authReady.then(() => {
     initOfflineUI();
     void cargarConfigGeneral();
     void cargarVendedoresPOS();
@@ -841,6 +845,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         return null;
     }, 1200);
+    });
 
     const presId = new URLSearchParams(window.location.search).get('presupuesto');
     if (presId) cargarPresupuestoEnPOS(presId);

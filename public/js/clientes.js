@@ -1,7 +1,7 @@
 import { obtenerClientesFirebase, guardarClienteParaSync, eliminarClienteParaSync } from './firebase-sync.js';
 import { showToast } from './app-utils.js';
 import { apiFetchJson } from './app-api.js';
-import { formatNumber } from './format-utils.js';
+import { formatNumber, normalizarCedula, normalizarNombreCliente } from './format-utils.js';
 import { obtenerClientesLocales, guardarClienteLocal } from './db-local.js';
 
 console.log('clientes.js v2.0 cargado - con autenticación');
@@ -50,8 +50,8 @@ function renderTabla(filtro = '') {
 
 function fillForm(c) {
     seleccionado = c || null;
-    nombreInput.value = (c?.nombre || '').toString().toUpperCase();
-    cedulaInput.value = c?.cedula || '';
+    nombreInput.value = normalizarNombreCliente(c?.nombre || '');
+    cedulaInput.value = normalizarCedula(c?.cedula || '');
     telefonoInput.value = c?.telefono || '';
     descuentoInput.value = c?.descuento || '';
     notasInput.value = c?.notas || '';
@@ -116,8 +116,8 @@ async function loadClientes() {
 
 async function guardarCliente() {
     const cliente = {
-        nombre: nombreInput.value.trim().toUpperCase(),
-        cedula: cedulaInput.value.trim().toUpperCase(),
+        nombre: normalizarNombreCliente(nombreInput.value),
+        cedula: normalizarCedula(cedulaInput.value),
         telefono: telefonoInput.value.trim(),
         descuento: parseFloat(descuentoInput.value) || 0,
         notas: notasInput.value.trim(),
@@ -139,7 +139,7 @@ async function guardarCliente() {
 }
 
 async function eliminarCliente() {
-    const cedula = cedulaInput.value.trim();
+    const cedula = normalizarCedula(cedulaInput.value);
     const sel = seleccionado;
     if (!cedula && !(sel && sel.id)) {
         showToast('Seleccione un cliente o ingrese cédula para eliminar', 'error');
@@ -159,9 +159,9 @@ async function eliminarCliente() {
 tabla.addEventListener('click', (e) => {
     const tr = e.target.closest('tr');
     if (!tr) return;
-    const cedula = tr.dataset.cedula || '';
+    const cedula = normalizarCedula(tr.dataset.cedula || '');
     const id = tr.dataset.id || '';
-    const c = clientes.find((x) => (cedula && (x.cedula || '') === cedula) || (id && x.id === id));
+    const c = clientes.find((x) => (cedula && normalizarCedula(x.cedula) === cedula) || (id && x.id === id));
     fillForm(c);
 });
 

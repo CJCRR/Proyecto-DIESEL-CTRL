@@ -1,5 +1,6 @@
 const db = require('../db');
 const { insertAlerta } = require('../routes/alertas');
+const { resolveDepositForProduct } = require('./depositosUtils');
 const logger = require('./logger');
 const { reconcileComisionMensualParaFecha } = require('./pagosService');
 // Referencias de tipos compartidos (VentaPayload, Venta)
@@ -176,6 +177,10 @@ function registrarVenta(payload) {
             SET cantidad = cantidad - ?, actualizado_en = datetime('now')
             WHERE producto_id = ? AND deposito_id = ?
         `);
+        const insertStockDep = db.prepare(`
+            INSERT INTO stock_por_deposito (empresa_id, producto_id, deposito_id, cantidad)
+            VALUES (?, ?, ?, ?)
+        `);
         const updateProdStock = db.prepare(`
             UPDATE productos SET stock = ? WHERE id = ?
         `);
@@ -200,7 +205,8 @@ function registrarVenta(payload) {
             // Calcular stock total real preferentemente desde stock_por_deposito.
             // Si no hay filas allí, caer al campo productos.stock para compatibilidad.
             const rowTotal = selectStockTotal.get(producto.id);
-            const stockTotal = rowTotal && rowTotal.total != null
+            const hayStockPorDeposito = !!(rowTotal && rowTotal.total != null);
+            const stockTotal = hayStockPorDeposito
                 ? Number(rowTotal.total || 0)
                 : (Number(producto.stock || 0) || 0);
 
@@ -212,13 +218,30 @@ function registrarVenta(payload) {
             // Si no viene en el payload (clientes viejos/offline), se usa el deposito_id del producto
             // como antes para mantener compatibilidad.
             const itemDepositoId = item.deposito_id != null ? Number(item.deposito_id) : null;
-            const depositoVentaId = itemDepositoId || producto.deposito_id;
+            let depositoVentaId = itemDepositoId || producto.deposito_id;
             if (!depositoVentaId) {
-                throw new Error(`El producto ${item.codigo} no tiene depósito asignado para la venta`);
+                // Producto sin depósito asignado: resolver automáticamente (depósito con
+                // stock del producto o principal de la empresa) y dejarlo asignado al
+                // producto para que ni esta ni las próximas ventas vuelvan a fallar.
+                depositoVentaId = resolveDepositForProduct({ empresaId, productoId: producto.id });
+                if (!depositoVentaId) {
+                    throw new Error(`El producto ${item.codigo} no tiene depósito asignado para la venta`);
+                }
+                db.prepare('UPDATE productos SET deposito_id = ? WHERE id = ? AND deposito_id IS NULL')
+                    .run(depositoVentaId, producto.id);
             }
 
-            const stockDepRow = selectStockDep.get(producto.id, depositoVentaId);
-            const stockEnDeposito = stockDepRow ? Number(stockDepRow.cantidad || 0) : 0;
+            let stockDepRow = selectStockDep.get(producto.id, depositoVentaId);
+            let stockEnDeposito = stockDepRow ? Number(stockDepRow.cantidad || 0) : 0;
+            if (!stockDepRow && !hayStockPorDeposito) {
+                // Producto legacy sin filas en stock_por_deposito: repartir su stock total
+                // en el depósito resuelto para poder venderlo y dejarlo consistente.
+                const stockLegacy = Number(producto.stock || 0) || 0;
+                if (stockLegacy > 0) {
+                    insertStockDep.run(producto.empresa_id || empresaId, producto.id, depositoVentaId, stockLegacy);
+                    stockEnDeposito = stockLegacy;
+                }
+            }
             if (stockEnDeposito < item.cantidad) {
                 throw new Error(`Stock insuficiente en el depósito asignado para el producto: ${item.codigo}`);
             }

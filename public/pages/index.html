@@ -7,8 +7,9 @@
     <title>Nexa CTRL - Gestión de Ventas</title>
     <link rel="icon" href="/img/nexa3.ico" />
     <link rel="stylesheet" href="/styles.css?v=20260829c">
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/tailwind.css">
+    <script>try{if(localStorage.getItem('nexa-theme')==='dark')document.documentElement.classList.add('dark')}catch(e){}</script>
+    <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
     <script src="/js/disable-autocomplete.js"></script>
 </head>
 
@@ -81,7 +82,7 @@
                         ITEMS</span>
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left">
+                    <table class="pos-cart-table w-full text-left">
                         <thead class="bg-white text-[10px] uppercase text-slate-400 font-black border-b">
                             <tr>
                                 <th class="p-4">Código</th>
@@ -101,7 +102,7 @@
                         <tbody id="venta-items-cuerpo"></tbody>
                     </table>
                 </div>
-                <div id="vacio-msg" class="p-10 text-center text-slate-300 italic">No hay productos seleccionados</div>
+                <div id="vacio-msg" class="p-10 text-center text-slate-500 italic">No hay productos seleccionados todavía</div>
             </section>
         </div>
 
@@ -201,8 +202,8 @@
                                 <option value="efectivo_Bs">Efectivo Bs</option>
                                 <option value="tarjeta">Tarjeta</option>
                                 <option value="transferencia">Transferencia</option>
-                                <option value="pago_movil">Pago Movil</option>
-                                <option value="Cambio Devolucion">Cambio Devolucion</option>
+                                <option value="pago_movil">Pago Móvil</option>
+                                <option value="Cambio Devolucion">Cambio Devolución</option>
                                 <option value="credito">Crédito</option>
                             </select>
                         </div>
@@ -350,8 +351,7 @@
     <script type="module" src="/js/auth-guard.js?v=20260422c"></script>
     <script type="module" src="/js/theme.js"></script>
     <script src="/js/layout-shell.js"></script>
-    <script type="module" src="/config/firebase-config.js"></script>
-    <script type="module" src="/js/firebase-sync.js?v=20261015-sales1"></script>
+    <!-- Firebase se carga de forma perezosa desde firebase-sync.js solo cuando se usa -->
     <script type="module" src="/js/alerts.js"></script>
     <script src="/js/layout-nav.js"></script>
     <script src="/js/drawer.js"></script>

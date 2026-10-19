@@ -84,5 +84,60 @@ import { apiFetchJson } from './app-api.js';
         }
     }
 
-    loadAndApplyEmpresaTheme();
+    // ===== Toggle de tema claro/oscuro =====
+    // Las páginas ya aplican .dark desde <head> con la key 'nexa-theme';
+    // aquí solo se inyecta el botón en el header y se persiste la elección.
+    const THEME_KEY = 'nexa-theme';
+
+    function isDark() {
+        return document.documentElement.classList.contains('dark');
+    }
+
+    function applyThemeMode(dark) {
+        document.documentElement.classList.toggle('dark', dark);
+        try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch {}
+        // Avisar a los módulos (dashboard/Chart.js) para re-pintar con los colores del tema.
+        try {
+            document.dispatchEvent(new CustomEvent('nexa-theme-change', { detail: { dark } }));
+        } catch {}
+        const icon = document.querySelector('#btn-theme-toggle i');
+        if (icon) icon.className = `fas ${dark ? 'fa-sun' : 'fa-moon'} text-sm`;
+        const btn = document.getElementById('btn-theme-toggle');
+        if (btn) {
+            btn.setAttribute('aria-pressed', String(dark));
+            btn.title = dark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
+        }
+    }
+
+    function mountThemeToggle(attempt = 0) {
+        if (typeof document === 'undefined') return;
+        if (document.getElementById('btn-theme-toggle')) return;
+        // Anclaje: actions del header (layout-shell o nav estático de página).
+        const anchor = document.querySelector('.app-shell-nav .app-shell-actions')
+            || document.querySelector('.app-shell-nav .container > div:last-child')
+            || document.getElementById('app-session-status')?.parentElement;
+        if (!anchor) {
+            // El header puede montarse después (layout-shell en DOMContentLoaded).
+            if (attempt < 10) setTimeout(() => mountThemeToggle(attempt + 1), 250);
+            return;
+        }
+        const dark = isDark();
+        const btn = document.createElement('button');
+        btn.id = 'btn-theme-toggle';
+        btn.type = 'button';
+        btn.title = dark ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
+        btn.setAttribute('aria-label', btn.title);
+        btn.setAttribute('aria-pressed', String(dark));
+        btn.className = 'h-9 w-9 rounded-full bg-white/5 hover:bg-white/10 transition flex items-center justify-center text-white shadow-md shadow-black/40 border border-white/10';
+        btn.innerHTML = `<i class="fas ${dark ? 'fa-sun' : 'fa-moon'} text-sm"></i>`;
+        btn.addEventListener('click', () => applyThemeMode(!isDark()));
+        anchor.insertBefore(btn, anchor.firstChild);
+    }
+
+    // Esperar la verificación de sesión si auth-guard está presente (evita 401 al arrancar).
+    const authReady = (typeof window !== 'undefined' && window.__authReady) || Promise.resolve(null);
+    void authReady.then(() => {
+        loadAndApplyEmpresaTheme();
+        mountThemeToggle();
+    });
 })();

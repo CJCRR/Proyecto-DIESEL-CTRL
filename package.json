@@ -11,7 +11,9 @@
     "stock:check": "node scripts/rebuild-stock.js --preview",
     "stock:rebuild": "node scripts/rebuild-stock.js --apply",
     "scss": "sass --watch public/styles/scss/main.scss:public/styles.css",
-    "build:scss": "sass public/styles/scss/main.scss:public/styles.css --no-source-map"
+    "build:scss": "sass public/styles/scss/main.scss:public/styles.css --no-source-map",
+    "build:tailwind": "tailwindcss -i ./public/styles/tailwind-input.css -o ./public/tailwind.css --minify",
+    "build:css": "npm run build:tailwind"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

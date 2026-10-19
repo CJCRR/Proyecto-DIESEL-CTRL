@@ -1,0 +1,29 @@
+// Focus rings globales — WCAG 2.4.7 (nivel AA)
+// Se compila junto a main.scss; el mismo bloque vive en styles.css,
+// que es el artefacto realmente servido (build:scss está desfasado).
+
+:focus-visible {
+  outline: 2px solid var(--brand-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+// Reglas que apagan el outline en :focus no deben matar el anillo de teclado.
+.inv-input:focus-visible,
+.select-pos:focus-visible,
+.btn-pos-add:focus-visible {
+  outline: 2px solid var(--brand-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+// Cuando el navegador cae a :focus sin soporte de :focus-visible.
+@supports not selector(:focus-visible) {
+  a:focus,
+  button:focus,
+  input:focus,
+  select:focus,
+  textarea:focus,
+  [tabindex]:focus {
+    outline: 2px solid var(--brand-primary, #2563eb);
+    outline-offset: 2px;
+  }
+}

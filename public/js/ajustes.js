@@ -386,7 +386,7 @@ function renderTiers(list = []) {
     cont.innerHTML = '';
     const tiers = Array.isArray(list) ? list : [];
     if (!tiers.length) {
-        cont.innerHTML = '<div class="text-xs text-slate-400 italic">No hay tramos configurados. Usa "Añadir tramo" para crear uno.</div>';
+        cont.innerHTML = '<div class="text-xs text-slate-500 italic">No hay tramos configurados. Usa "Añadir tramo" para crear uno.</div>';
         return;
     }
     tiers.forEach((t, idx) => {
@@ -670,7 +670,7 @@ function renderPlanHistorial(pagos = []) {
     if (!cont) return;
     cont.innerHTML = '';
     if (!pagos || !pagos.length) {
-        cont.innerHTML = '<div class="px-3 py-2 text-slate-400">No hay pagos registrados todavía.</div>';
+        cont.innerHTML = '<div class="px-3 py-2 text-slate-500">No hay pagos registrados todavía.</div>';
         return;
     }
     pagos.forEach((p) => {
@@ -1132,7 +1132,7 @@ function renderDepositosList() {
     const cont = document.getElementById('depositos-lista');
     if (!cont) return;
     if (!depositosCache.length) {
-        cont.innerHTML = '<div class="text-[12px] text-slate-400">No hay depósitos configurados. Crea al menos uno.</div>';
+        cont.innerHTML = '<div class="text-[12px] text-slate-500">No hay depósitos configurados. Crea al menos uno.</div>';
         return;
     }
     cont.innerHTML = '';

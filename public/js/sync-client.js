@@ -104,19 +104,14 @@ export async function sincronizarEventosRemotos() {
   const respuesta = await obtenerEventosSync(cursor, 50);
   if (!respuesta || respuesta.success !== true) return respuesta;
   await guardarEventosSync(respuesta.eventos || [], respuesta.next_cursor ?? cursor);
-  let puedeVerBandeja = false;
-  try {
-    const usuario = JSON.parse(localStorage.getItem('auth_user') || 'null');
-    puedeVerBandeja = ['admin', 'admin_empresa'].includes(usuario?.rol);
-  } catch (_) { }
+  // La descarga de eventos remotos es silenciosa: no se muestra toast a los
+  // usuarios. El contador/bandeja de revisión sigue disponible para admins
+  // en el indicador de conexión (ui.js).
   window.dispatchEvent(new CustomEvent('sync-status', {
     detail: {
       type: 'pull-complete',
       count: Array.isArray(respuesta.eventos) ? respuesta.eventos.length : 0,
       hasMore: respuesta.has_more === true,
-      message: puedeVerBandeja && respuesta.eventos?.length
-        ? `Se descargaron ${respuesta.eventos.length} eventos remotos${respuesta.has_more ? '. Continuando en la próxima conexión' : ''}`
-        : undefined,
     },
   }));
   return respuesta;

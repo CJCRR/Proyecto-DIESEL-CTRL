@@ -184,4 +184,114 @@ describe('comprasService.crearCompra', () => {
     expect(Number(inactivoDb.stock || 0)).toBe(0);
     expect(Number(stockDepActivo.cantidad || 0)).toBe(2);
   });
+
+  test('compra de producto sin depósito asigna automáticamente el principal', () => {
+    const empresaId = 1;
+
+    const depInfo = db
+      .prepare(
+        'INSERT INTO depositos (empresa_id, nombre, codigo, es_principal, activo) VALUES (?,?,?,?,1)'
+      )
+      .run(empresaId, 'Dep Compras Auto', 'DCA', 1);
+    const depositoId = depInfo.lastInsertRowid;
+
+    const user = db
+      .prepare(
+        'INSERT INTO usuarios (username, password, rol, activo, empresa_id) VALUES (?,?,?,?,?)'
+      )
+      .run(`compras_sindeposito_${Date.now()}`, 'testpass', 'admin', 1, empresaId);
+
+    const prov = db
+      .prepare(
+        'INSERT INTO proveedores (nombre, rif, telefono, email, direccion, notas, activo) VALUES (?,?,?,?,?,?,1)'
+      )
+      .run('Proveedor Sin Dep', 'J-789', '', '', '', '');
+
+    const prod = db
+      .prepare(
+        'INSERT INTO productos (codigo, descripcion, precio_usd, costo_usd, stock, proveedor_id, empresa_id, deposito_id) VALUES (?,?,?,?,?,?,?,?)'
+      )
+      .run('CP-SIN-DEP', 'Producto Compra Sin Dep', 0, 0, 0, prov.lastInsertRowid, empresaId, null);
+
+    const result = comprasService.crearCompra(
+      {
+        proveedor_id: prov.lastInsertRowid,
+        fecha: '2024-01-03',
+        numero: 'OC-003',
+        tasa_bcv: 10,
+        notas: 'Compra a producto sin depósito',
+        items: [{ codigo: 'CP-SIN-DEP', cantidad: 5, costo_usd: 10 }],
+      },
+      { id: user.lastInsertRowid, empresa_id: empresaId }
+    );
+
+    expect(result).toBeDefined();
+    expect(result.detalles).toHaveLength(1);
+
+    const prodDb = db
+      .prepare('SELECT stock, deposito_id FROM productos WHERE id = ?')
+      .get(prod.lastInsertRowid);
+    expect(Number(prodDb.stock)).toBe(5);
+    // El producto queda asignado al depósito principal automáticamente
+    expect(Number(prodDb.deposito_id)).toBe(Number(depositoId));
+
+    // La mercancía entró al depósito principal (antes quedaba huérfana en stock total)
+    const stockDep = db
+      .prepare('SELECT cantidad FROM stock_por_deposito WHERE producto_id = ? AND deposito_id = ?')
+      .get(prod.lastInsertRowid, depositoId);
+    expect(Number(stockDep.cantidad)).toBe(5);
+  });
+
+  test('compra de producto sin depósito crea el principal si la empresa no tiene depósitos', () => {
+    const empresaId = 1;
+
+    const user = db
+      .prepare(
+        'INSERT INTO usuarios (username, password, rol, activo, empresa_id) VALUES (?,?,?,?,?)'
+      )
+      .run(`compras_nodep_${Date.now()}`, 'testpass', 'admin', 1, empresaId);
+
+    const prov = db
+      .prepare(
+        'INSERT INTO proveedores (nombre, rif, telefono, email, direccion, notas, activo) VALUES (?,?,?,?,?,?,1)'
+      )
+      .run('Proveedor Sin Depósitos', 'J-000', '', '', '', '');
+
+    const prod = db
+      .prepare(
+        'INSERT INTO productos (codigo, descripcion, precio_usd, costo_usd, stock, proveedor_id, empresa_id, deposito_id) VALUES (?,?,?,?,?,?,?,?)'
+      )
+      .run('CP-NODEP', 'Producto Empresa Sin Depósitos', 0, 0, 0, prov.lastInsertRowid, empresaId, null);
+
+    const result = comprasService.crearCompra(
+      {
+        proveedor_id: prov.lastInsertRowid,
+        fecha: '2024-01-04',
+        numero: 'OC-004',
+        tasa_bcv: 10,
+        notas: '',
+        items: [{ codigo: 'CP-NODEP', cantidad: 2, costo_usd: 8 }],
+      },
+      { id: user.lastInsertRowid, empresa_id: empresaId }
+    );
+
+    expect(result).toBeDefined();
+
+    const creado = db
+      .prepare('SELECT id, es_principal FROM depositos WHERE empresa_id = ?')
+      .get(empresaId);
+    expect(creado).toBeDefined();
+    expect(Number(creado.es_principal)).toBe(1);
+
+    const prodDb = db
+      .prepare('SELECT stock, deposito_id FROM productos WHERE id = ?')
+      .get(prod.lastInsertRowid);
+    expect(Number(prodDb.stock)).toBe(2);
+    expect(Number(prodDb.deposito_id)).toBe(Number(creado.id));
+
+    const stockDep = db
+      .prepare('SELECT cantidad FROM stock_por_deposito WHERE producto_id = ? AND deposito_id = ?')
+      .get(prod.lastInsertRowid, creado.id);
+    expect(Number(stockDep.cantidad)).toBe(2);
+  });
 });

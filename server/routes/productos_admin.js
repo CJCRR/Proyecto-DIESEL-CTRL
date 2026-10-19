@@ -3,6 +3,7 @@ const router = express.Router();
 const db = require('../db');
 const { requireAuth, requireRole } = require('./auth');
 const { registrarAuditoria } = require('../services/auditLogService');
+const { getOrCreatePrincipalDepositoId, resolveDepositForProduct } = require('../services/depositosUtils');
 const { body, query, validate } = require('../middleware/validation');
 
 const MAX_IMPORT_ROWS = 5000;
@@ -180,13 +181,11 @@ router.post(
             return res.status(400).json({ error: 'El costo debe ser un número mayor o igual a 0.' });
         }
 
-        // Si no se envió depósito, intentar usar el depósito principal de la empresa
+        // Si no se envió depósito, asignar automáticamente el principal de la empresa
+        // (creándolo si la empresa todavía no tiene depósitos).
         let finalDepositoId = depositoId;
         if (!finalDepositoId || Number.isNaN(finalDepositoId)) {
-            const principalDep = db.prepare('SELECT id FROM depositos WHERE empresa_id = ? AND es_principal = 1 ORDER BY id LIMIT 1').get(empresaId);
-            if (principalDep && principalDep.id) {
-                finalDepositoId = principalDep.id;
-            }
+            finalDepositoId = getOrCreatePrincipalDepositoId(empresaId);
         }
         if (!finalDepositoId || Number.isNaN(finalDepositoId)) {
             return res.status(400).json({ error: 'Debe seleccionar un depósito para el producto.' });
@@ -803,6 +802,15 @@ router.post('/stock-depositos', requireAuth, requireRole('admin', 'admin_empresa
                 return a.deposito_id - b.deposito_id;
             })[0];
             depositoPrincipalNuevo = mayor ? mayor.deposito_id : null;
+        }
+        // Nunca dejar el producto sin depósito asignado: si no se pudo determinar
+        // uno con stock, usar el principal de la empresa (o el que ya tenga el producto).
+        if (!depositoPrincipalNuevo) {
+            depositoPrincipalNuevo = resolveDepositForProduct({
+                empresaId,
+                productoId: prod.id,
+                preferredId: prod.deposito_id,
+            });
         }
 
         const depositosConMarcaReseteada = [];

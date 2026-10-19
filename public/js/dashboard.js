@@ -18,7 +18,63 @@ let AL_UMBRAL_TIMER = null;
 let FILTRO_MES = null; // 1-12
 let FILTRO_ANO = null; // >= 2026
 import { apiFetchJson } from './app-api.js';
-import { formatNumber } from './format-utils.js';
+import { formatNumber, formatAntiguedad } from './format-utils.js';
+
+// ===== Colores de gráficos por tema (tokens --brand-*) =====
+function readBrandColor() {
+    try {
+        const v = getComputedStyle(document.documentElement).getPropertyValue('--brand-primary').trim();
+        return v || '#2563eb';
+    } catch { return '#2563eb'; }
+}
+function hexToRgba(hex, alpha) {
+    let h = String(hex).replace('#', '').trim();
+    if (h.length === 3) h = h.split('').map(c => c + c).join('');
+    const n = parseInt(h, 16);
+    if (Number.isNaN(n)) return `rgba(37, 99, 235, ${alpha})`;
+    const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+function isDarkMode() {
+    return document.documentElement.classList.contains('dark');
+}
+function chartPalette() {
+    const dark = isDarkMode();
+    const brand = readBrandColor();
+    return {
+        brandFill: hexToRgba(brand, dark ? 0.72 : 0.5),
+        brandLine: hexToRgba(brand, 1),
+        brandArea: hexToRgba(brand, dark ? 0.32 : 0.2),
+        margenFill: dark ? 'rgba(52,211,153,0.7)' : 'rgba(16,185,129,0.5)',
+        margenLine: dark ? 'rgba(52,211,153,1)' : 'rgba(16,185,129,1)',
+        margenArea: dark ? 'rgba(52,211,153,0.28)' : 'rgba(16,185,129,0.2)',
+        clientes: dark ? 'rgba(251,191,36,0.8)' : 'rgba(234,179,8,0.6)',
+        margenSpark: dark ? 'rgba(251,113,133,1)' : 'rgba(244,63,94,1)',
+        margenSparkArea: dark ? 'rgba(251,113,133,0.28)' : 'rgba(244,63,94,0.15)',
+        text: dark ? '#cbd5e1' : '#475569',
+        grid: dark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(15, 23, 42, 0.08)',
+    };
+}
+function applyChartThemeDefaults() {
+    if (typeof Chart === 'undefined') return;
+    const p = chartPalette();
+    Chart.defaults.color = p.text;
+    Chart.defaults.borderColor = p.grid;
+    Object.values(charts).forEach((c) => {
+        if (!c || !c.options) return;
+        const scales = c.options.scales || {};
+        Object.values(scales).forEach((s) => {
+            if (!s) return;
+            s.ticks = Object.assign({}, s.ticks, { color: p.text });
+            s.grid = Object.assign({}, s.grid, { color: p.grid });
+        });
+        c.update();
+    });
+}
+// Re-pintar ejes/grid al alternar el tema (claro/oscuro).
+document.addEventListener('nexa-theme-change', applyChartThemeDefaults);
+// Aplicar defaults del tema al cargar (Chart global por CDN antes del módulo).
+if (typeof Chart !== 'undefined') applyChartThemeDefaults();
 
 // (Se removieron presets de reportes del dashboard)
 
@@ -244,7 +300,7 @@ async function cargarDashboard() {
                 const diffHrs = TASA_BCV_UPDATED ? (Date.now() - new Date(TASA_BCV_UPDATED).getTime()) / 36e5 : null;
                 const show = diffHrs !== null && diffHrs > 8;
                 alertEl.classList.toggle('hidden', !show);
-                if (show) alertEl.textContent = `Tasa sin actualizar hace ${diffHrs.toFixed(1)}h`;
+                if (show) alertEl.textContent = `Tasa sin actualizar hace ${formatAntiguedad(diffHrs)}`;
             }
         } catch (e) { /* ignore */ }
 
@@ -390,16 +446,17 @@ async function cargarVendedores() {
     const margen = cacheVend.map(v => Number((MONEDA === 'USD' ? v.margen_usd : v.margen_bs) || 0));
     const ctx = document.getElementById('chart-vendedores');
     if (ctx) {
+        const p = chartPalette();
         const cfg = {
             type: 'bar',
             data: {
                 labels,
                 datasets: [
-                    { label: `Total (${MONEDA})`, data, backgroundColor: 'rgba(59,130,246,0.5)' },
-                    { label: `Margen (${MONEDA})`, data: margen, backgroundColor: 'rgba(16,185,129,0.5)' }
+                    { label: `Total (${MONEDA})`, data, backgroundColor: p.brandFill },
+                    { label: `Margen (${MONEDA})`, data: margen, backgroundColor: p.margenFill }
                 ]
             },
-            options: { responsive: true, plugins: { legend: { position: 'top' } }, scales: { y: { beginAtZero: true } } }
+            options: { responsive: true, plugins: { legend: { position: 'top' } }, scales: { y: { beginAtZero: true, ticks: { color: p.text }, grid: { color: p.grid } } } }
         };
         charts.vendedores?.destroy();
         charts.vendedores = new Chart(ctx, cfg);
@@ -428,8 +485,13 @@ const iniciarRefrescoMargen = () => {
     }, 30000); // cada 30s
 };
 
-cargarDashboard().then(iniciarRefrescoMargen);
-cargarVendedores();
+// Esperar la verificación de sesión (auth-guard) antes de las primeras llamadas
+// a la API, para evitar 401 "No autorizado" por carrera al arrancar.
+const authReady = window.__authReady || Promise.resolve(null);
+void authReady.then(() => {
+    cargarDashboard().then(iniciarRefrescoMargen);
+    cargarVendedores();
+});
 // refrescar alertas periódicamente
 setInterval(() => { renderAlertasTareas().catch(()=>{}); }, 60000);
 
@@ -463,16 +525,17 @@ async function renderVentasSeries(tipo) {
         const margen = filtered.map(x => Number((MONEDA === 'USD' ? x.margen_usd : x.margen_bs) || 0));
         const ctx = document.getElementById('chart-ventas');
         if (!ctx) return;
+        const p = chartPalette();
         const cfg = {
             type: 'line',
             data: {
                 labels,
                 datasets: [
-                    { label: `Ventas (${MONEDA})`, data: total, borderColor: 'rgba(59,130,246,1)', backgroundColor: 'rgba(59,130,246,0.2)', tension: 0.3 },
-                    { label: `Margen (${MONEDA})`, data: margen, borderColor: 'rgba(16,185,129,1)', backgroundColor: 'rgba(16,185,129,0.2)', tension: 0.3 }
+                    { label: `Ventas (${MONEDA})`, data: total, borderColor: p.brandLine, backgroundColor: p.brandArea, tension: 0.3 },
+                    { label: `Margen (${MONEDA})`, data: margen, borderColor: p.margenLine, backgroundColor: p.margenArea, tension: 0.3 }
                 ]
             },
-            options: { responsive: true, plugins: { legend: { position: 'top' } }, scales: { y: { beginAtZero: true } } }
+            options: { responsive: true, plugins: { legend: { position: 'top' } }, scales: { y: { beginAtZero: true, ticks: { color: p.text }, grid: { color: p.grid } } } }
         };
         charts.ventas?.destroy();
         charts.ventas = new Chart(ctx, cfg);
@@ -492,10 +555,11 @@ async function renderTopClientes() {
         const data = rows.map(x => Number((MONEDA === 'USD' ? x.total_usd : x.total_bs) || 0));
         const ctx = document.getElementById('chart-clientes');
         if (!ctx) return;
+        const p = chartPalette();
         const cfg = {
             type: 'bar',
-            data: { labels, datasets: [{ label: `Monto (${MONEDA})`, data, backgroundColor: 'rgba(234,179,8,0.6)' }] },
-            options: { indexAxis: 'y', responsive: true, scales: { x: { beginAtZero: true } } }
+            data: { labels, datasets: [{ label: `Monto (${MONEDA})`, data, backgroundColor: p.clientes }] },
+            options: { indexAxis: 'y', responsive: true, scales: { x: { beginAtZero: true, ticks: { color: p.text }, grid: { color: p.grid } } } }
         };
         charts.clientes?.destroy();
         charts.clientes = new Chart(ctx, cfg);
@@ -530,9 +594,10 @@ async function renderMargenActual() {
         const data = filtered.map(x => Number((MONEDA === 'USD' ? x.margen_usd : x.margen_bs) || 0));
         const ctx = document.getElementById('chart-margen');
         if (!ctx) return;
+        const p = chartPalette();
         const cfg = {
-            type: 'line', data: { labels, datasets: [{ label: `Margen (${MONEDA})`, data, borderColor: 'rgba(244,63,94,1)', backgroundColor: 'rgba(244,63,94,0.15)', tension: 0.3 }] },
-            options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+            type: 'line', data: { labels, datasets: [{ label: `Margen (${MONEDA})`, data, borderColor: p.margenSpark, backgroundColor: p.margenSparkArea, tension: 0.3 }] },
+            options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { color: p.text }, grid: { color: p.grid } } } }
         };
         charts.margen?.destroy();
         charts.margen = new Chart(ctx, cfg);

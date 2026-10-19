@@ -126,7 +126,7 @@ function renderTabla(list = []) {
     tbody.innerHTML = '';
     if (!list.length) {
         const tr = document.createElement('tr');
-        tr.innerHTML = '<td colspan="6" class="p-6 text-center text-slate-400">Sin resultados</td>';
+        tr.innerHTML = '<td colspan="6" class="p-6 text-center text-slate-500">Sin resultados</td>';
         tbody.appendChild(tr);
         return;
     }

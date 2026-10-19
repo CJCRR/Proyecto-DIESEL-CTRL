@@ -35,6 +35,41 @@ export function formatTasa(value) {
 }
 
 /**
+ * Normaliza una cédula/RIF para comparar y almacenar de forma consistente:
+ * mayúsculas, sin espacios internos y sin puntos.
+ * Ej: " v-12.345.678 " -> "V-12345678".
+ */
+export function normalizarCedula(value) {
+  return String(value || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    .replace(/\./g, '');
+}
+
+/**
+ * Normaliza un nombre de cliente: mayúsculas y espacios colapsados.
+ * Ej: "  juan   pérez " -> "JUAN PÉREZ".
+ */
+export function normalizarNombreCliente(value) {
+  return String(value || '').trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+/**
+ * Formatea una antigüedad en horas a unidades legibles.
+ * Ej: 3.5 -> "3,5h" | 26 -> "1 día 2h" | 400 -> "16 días 16h".
+ */
+export function formatAntiguedad(hours) {
+  const h = Number(hours);
+  if (!Number.isFinite(h) || h < 0) return '—';
+  if (h < 24) return `${formatNumber(h, 1)}h`;
+  const dias = Math.floor(h / 24);
+  const resto = Math.floor(h - dias * 24);
+  const diasTxt = `${dias} día${dias === 1 ? '' : 's'}`;
+  return resto > 0 ? `${diasTxt} ${resto}h` : diasTxt;
+}
+
+/**
  * Calcula IVA a partir de un monto base y un porcentaje.
  * Devuelve base normalizada, iva y total.
  */

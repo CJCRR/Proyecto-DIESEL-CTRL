@@ -1,0 +1,66 @@
+// Carrito del POS: en móvil la tabla se convierte en tarjetas apiladas.
+// Requiere la clase .pos-cart-table en la tabla y data-label en cada td
+// (cart.js ya los emite). Evita el scroll horizontal interno a 390px.
+
+@media (max-width: 640px) {
+  .pos-cart-table,
+  .pos-cart-table tbody,
+  .pos-cart-table tr,
+  .pos-cart-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .pos-cart-table thead {
+    display: none;
+  }
+
+  .pos-cart-table tr {
+    margin: 0.75rem;
+    width: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 0.9rem;
+    background: #ffffff;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+    padding: 0.35rem 0;
+  }
+
+  .pos-cart-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.9rem;
+    padding: 0.4rem 0.9rem;
+    text-align: right;
+    border: 0;
+  }
+
+  .pos-cart-table td::before {
+    content: attr(data-label);
+    font-size: 0.6rem;
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #94a3b8;
+    text-align: left;
+    flex: 0 0 auto;
+  }
+
+  .pos-cart-table td[data-label="Descripción"] {
+    align-items: flex-start;
+    padding-top: 0.6rem;
+  }
+
+  .pos-cart-table td[data-label="Descripción"]::before {
+    padding-top: 0.15rem;
+  }
+
+  .pos-cart-table td[data-label="Cant."],
+  .pos-cart-table td[data-label="Acción"] {
+    justify-content: space-between;
+  }
+
+  .pos-cart-table td:last-child {
+    padding-bottom: 0.65rem;
+  }
+}

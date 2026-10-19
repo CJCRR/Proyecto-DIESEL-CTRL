@@ -18,7 +18,8 @@ function buildNavHtml(activeId) {
     const baseClasses = 'flex items-center gap-3 p-3 rounded-xl hover:bg-slate-100 transition';
     const activeClass = isActive ? ' bg-slate-100' : '';
     const adminClass = link.adminOnly ? ' admin-only-nav' : '';
-    return `<a href="${link.href}" id="nav-${link.id}" data-module-key="${link.id}" class="${baseClasses}${activeClass}${adminClass}">
+    const ariaCurrent = isActive ? ' aria-current="page"' : '';
+    return `<a href="${link.href}" id="nav-${link.id}" data-module-key="${link.id}"${ariaCurrent} class="${baseClasses}${activeClass}${adminClass}">
       <i class="fas ${link.icon} ${link.iconColor}"></i>
       ${link.label}
     </a>`;

@@ -2,6 +2,7 @@
 
 import { escapeHtml, showToast } from '../app-utils.js';
 import { apiFetchJson } from '../app-api.js';
+import { normalizarCedula, normalizarNombreCliente } from '../format-utils.js';
 import { upsertClienteFirebase, obtenerClientesFirebase, sincronizarVentasPendientes } from '../firebase-sync.js';
 import { guardarClienteLocal, obtenerClientesLocales, obtenerEventosSyncLocales, contarEventosSyncLocales } from '../db-local.js';
 import { cargarHistorialDevoluciones, actualizarSyncPendientes } from './sales.js';
@@ -331,8 +332,8 @@ function bindFieldValidation(input, hintEl, validator) {
 
 function getFormCliente() {
 	return {
-		nombre: (document.getElementById('v_cliente')?.value || '').trim().toUpperCase(),
-		cedula: (document.getElementById('v_cedula')?.value || '').trim().toUpperCase(),
+		nombre: normalizarNombreCliente(document.getElementById('v_cliente')?.value || ''),
+		cedula: normalizarCedula(document.getElementById('v_cedula')?.value || ''),
 		telefono: (document.getElementById('v_telefono')?.value || '').trim()
 	};
 }

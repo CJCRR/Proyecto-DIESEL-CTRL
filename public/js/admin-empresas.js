@@ -1032,7 +1032,7 @@ async function cargarPagosLicenciaEmpresa(id) {
   try {
     const pagos = await apiFetchJson(`/admin/empresas/${id}/pagos-licencia`);
     if (!Array.isArray(pagos) || !pagos.length) {
-      plList.innerHTML = '<div class="py-2 text-slate-400">No hay pagos registrados para esta empresa.</div>';
+      plList.innerHTML = '<div class="py-2 text-slate-500">No hay pagos registrados para esta empresa.</div>';
       return;
     }
     const empresaLocal = empresas.find(e => Number(e.id) === Number(id));

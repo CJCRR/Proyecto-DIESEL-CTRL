@@ -1,4 +1,15 @@
-import { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } from '../config/firebase-config.js';
+// Firebase se carga de forma perezosa: el SDK de gstatic solo se descarga
+// cuando hay una operación real de sincronización que ejecutar.
+let firebaseModulePromise = null;
+function cargarFirebase() {
+    if (!firebaseModulePromise) {
+        firebaseModulePromise = import('../config/firebase-config.js').catch((err) => {
+            firebaseModulePromise = null;
+            throw err;
+        });
+    }
+    return firebaseModulePromise;
+}
 import { apiFetchJson } from './app-api.js';
 import { abrirIndexedDB, obtenerVentasPendientes, marcarComoSincronizada, guardarClienteLocal, obtenerClientesLocales, eliminarClienteLocal, encolarClienteSync, obtenerClientesSyncPendientes, actualizarClienteSync } from './db-local.js';
 
@@ -15,7 +26,8 @@ let retryDelayMs = 5_000;
 const MAX_RETRY_DELAY = 5 * 60 * 1_000; // 5 minutos
 let syncVentasEnCurso = null;
 
-function getFirebaseDb() {
+async function getFirebaseDb() {
+    const { db } = await cargarFirebase();
     if (!db) {
         throw new Error('Firebase no está configurado en esta instancia. Configure public/config/firebase-config.js o las variables FIREBASE_* del servidor.');
     }
@@ -53,12 +65,13 @@ function getEmpresaScope() {
 }
 
 // Helper: obtener referencia a una subcolección bajo empresas/{empresa_codigo}
-function getEmpresaSubcollection(nombreSubcoleccion) {
+async function getEmpresaSubcollection(nombreSubcoleccion) {
     const scope = getEmpresaScope();
     if (!scope.empresa_codigo) {
         throw new Error('No hay empresa_codigo en auth_user para Firebase');
     }
-    const dbRef = getFirebaseDb();
+    const dbRef = await getFirebaseDb();
+    const { collection } = await cargarFirebase();
     const ref = collection(dbRef, 'empresas', scope.empresa_codigo, nombreSubcoleccion);
     return { ref, scope };
 }
@@ -66,8 +79,9 @@ function getEmpresaSubcollection(nombreSubcoleccion) {
 // --- EMPRESAS (METADATOS) ---
 // Crear o actualizar el documento empresas/{codigo} con datos básicos
 async function upsertEmpresaFirebase(empresa) {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
-        const dbRef = getFirebaseDb();
+        const dbRef = await getFirebaseDb();
         const codigo = (empresa && empresa.codigo ? String(empresa.codigo) : '').trim().toUpperCase();
         if (!codigo) {
             throw new Error('Código de empresa vacío');
@@ -109,12 +123,13 @@ async function upsertEmpresaFirebase(empresa) {
 // Guardar un perfil mínimo de usuario bajo empresas/{empresa_codigo}/usuarios/{usuarioId}
 // No se guardan contraseñas ni datos sensibles, solo info básica para futuras integraciones nube.
 async function upsertUsuarioFirebase(usuario) {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
         if (!usuario || (!usuario.id && !usuario.usuario_id)) {
             throw new Error('Usuario sin id para Firebase');
         }
 
-        const { scope } = getEmpresaSubcollection('usuarios');
+        const { scope } = await getEmpresaSubcollection('usuarios');
         const usuarioId = String(usuario.id || usuario.usuario_id);
         const ref = doc(db, 'empresas', scope.empresa_codigo, 'usuarios', usuarioId);
         const nowIso = new Date().toISOString();
@@ -143,9 +158,10 @@ async function upsertUsuarioFirebase(usuario) {
 }
 
 async function deleteUsuarioFirebase(usuarioId) {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
         if (!usuarioId) return;
-        const { scope } = getEmpresaSubcollection('usuarios');
+        const { scope } = await getEmpresaSubcollection('usuarios');
         const ref = doc(db, 'empresas', scope.empresa_codigo, 'usuarios', String(usuarioId));
         await deleteDoc(ref);
         console.log('✅ Perfil de usuario eliminado en Firebase:', scope.empresa_codigo, usuarioId);
@@ -157,8 +173,9 @@ async function deleteUsuarioFirebase(usuarioId) {
 
 // --- CLIENTES ---
 async function upsertClienteFirebase(cliente) {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
-        const { ref, scope } = getEmpresaSubcollection('clientes');
+        const { ref, scope } = await getEmpresaSubcollection('clientes');
         const cedula = (cliente.cedula || '').trim().toUpperCase().replace(/\s+/g, '');
         const { id, ...clienteData } = { ...(cliente || {}), cedula };
         let targetId = null;
@@ -200,8 +217,9 @@ async function upsertClienteFirebase(cliente) {
 }
 
 async function obtenerClientesFirebase() {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
-        const { ref } = getEmpresaSubcollection('clientes');
+        const { ref } = await getEmpresaSubcollection('clientes');
         const snapshot = await getDocs(ref);
         return snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     } catch (err) {
@@ -211,8 +229,9 @@ async function obtenerClientesFirebase() {
 }
 
 async function eliminarClienteFirebasePorCedula(cedula) {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
-        const { ref, scope } = getEmpresaSubcollection('clientes');
+        const { ref, scope } = await getEmpresaSubcollection('clientes');
         const qRef = query(ref, where('cedula', '==', cedula));
         const snap = await getDocs(qRef);
         const promises = snap.docs.map(d => deleteDoc(doc(db, 'empresas', scope.empresa_codigo, 'clientes', d.id)));
@@ -228,9 +247,10 @@ async function eliminarClienteFirebasePorCedula(cedula) {
 // Eliminar cliente usando directamente el ID del documento en Firebase.
 // Útil para clientes que no tienen cédula registrada.
 async function eliminarClienteFirebasePorId(id) {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
         if (!id) return;
-        const { scope } = getEmpresaSubcollection('clientes');
+        const { scope } = await getEmpresaSubcollection('clientes');
         const ref = doc(db, 'empresas', scope.empresa_codigo, 'clientes', String(id));
         await deleteDoc(ref);
         console.log('✅ Cliente eliminado por ID en Firebase:', scope.empresa_codigo, id);
@@ -241,7 +261,8 @@ async function eliminarClienteFirebasePorId(id) {
 }
 
 async function borrarColeccionFirebase(nombre) {
-    const { ref, scope } = getEmpresaSubcollection(nombre);
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
+    const { ref, scope } = await getEmpresaSubcollection(nombre);
     const snapshot = await getDocs(ref);
     const promises = snapshot.docs.map(d => deleteDoc(doc(db, 'empresas', scope.empresa_codigo, nombre, d.id)));
     await Promise.all(promises);
@@ -262,8 +283,9 @@ async function borrarProductosFirebaseTodos() {
 
 // --- PRODUCTOS ---
 async function upsertProductoFirebase(producto) {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
-        const { ref, scope } = getEmpresaSubcollection('productos');
+        const { ref, scope } = await getEmpresaSubcollection('productos');
         const { id, original_codigo, ...productoData } = producto || {};
         const codigo = (producto.codigo || '').trim().toUpperCase();
         const originalCodigo = (original_codigo || '').trim().toUpperCase();
@@ -320,8 +342,9 @@ async function upsertProductoFirebase(producto) {
 }
 
 async function obtenerProductosFirebase() {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
-        const { ref } = getEmpresaSubcollection('productos');
+        const { ref } = await getEmpresaSubcollection('productos');
         const snapshot = await getDocs(ref);
         return snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     } catch (err) {
@@ -331,11 +354,12 @@ async function obtenerProductosFirebase() {
 }
 
 async function eliminarProductoFirebasePorCodigo(codigo) {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
         const cod = (codigo || '').trim().toUpperCase();
         if (!cod) throw new Error('Código de producto vacío');
 
-        const { ref, scope } = getEmpresaSubcollection('productos');
+        const { ref, scope } = await getEmpresaSubcollection('productos');
         const qRef = query(ref, where('codigo', '==', cod));
         const snap = await getDocs(qRef);
         if (snap.empty) {
@@ -353,8 +377,9 @@ async function eliminarProductoFirebasePorCodigo(codigo) {
 
 // Enviar una venta a Firebase
 async function enviarVentaAFirebase(venta) {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
-        const { ref: ventasRef, scope } = getEmpresaSubcollection('ventas');
+        const { ref: ventasRef, scope } = await getEmpresaSubcollection('ventas');
         const ventaDocId = venta && venta.id_global ? String(venta.id_global) : '';
         const payload = {
             ...venta,
@@ -377,8 +402,9 @@ async function enviarVentaAFirebase(venta) {
 
 // Obtener todas las ventas de Firebase
 async function obtenerVentasDeFirebase() {
+    const { db, collection, addDoc, getDocs, updateDoc, doc, query, where, deleteDoc, setDoc } = await cargarFirebase();
     try {
-        const { ref: ventasRef } = getEmpresaSubcollection('ventas');
+        const { ref: ventasRef } = await getEmpresaSubcollection('ventas');
         const snapshot = await getDocs(ventasRef);
         return snapshot.docs.map(doc => ({ firebaseId: doc.id, ...doc.data() }));
     } catch (err) {

@@ -11,13 +11,13 @@
       id: '2026-08-29-pos-fluidez',
       tone: 'blue',
       icon: 'fa-mobile-screen-button',
-      tag: 'POS movil',
+      tag: 'POS móvil',
       date: '29 Ago 2026',
-      title: 'Flujo de venta mas agil en telefono',
-      summary: 'El POS responde mejor al escribir, enfoca la cantidad al seleccionar y ahora acepta Enter para agregar mas rapido.',
+      title: 'Flujo de venta más ágil en teléfono',
+      summary: 'El POS responde mejor al escribir, enfoca la cantidad al seleccionar y ahora acepta Enter para agregar más rápido.',
       bullets: [
-        'Busqueda con menos saltos y menos carga por tecla.',
-        'Cantidad optimizada para teclado numerico.',
+        'Búsqueda con menos saltos y menos carga por tecla.',
+        'Cantidad optimizada para teclado numérico.',
         'Atajo directo para agregar desde el campo de cantidad.'
       ],
       href: '/pos',
@@ -27,13 +27,13 @@
       id: '2026-08-29-sesion-segura',
       tone: 'emerald',
       icon: 'fa-shield-heart',
-      tag: 'Sesion',
+      tag: 'Sesión',
       date: '29 Ago 2026',
-      title: 'Sesion mas estable y coherente',
-      summary: 'La sesion larga ahora queda alineada entre base de datos, cookies y JWT, con renovacion solo cuando hace falta.',
+      title: 'Sesión más estable y coherente',
+      summary: 'La sesión larga ahora queda alineada entre base de datos, cookies y JWT, con renovación solo cuando hace falta.',
       bullets: [
         'Login persistente sin expulsar al usuario al rato.',
-        'Logout invalida mejor el acceso por token y JWT.',
+        'Logout inválida mejor el acceso por token y JWT.',
         'Menos renovaciones innecesarias en segundo plano.'
       ],
       href: '/pos',
@@ -45,10 +45,10 @@
       icon: 'fa-address-card',
       tag: 'Clientes',
       date: '29 Ago 2026',
-      title: 'Cedula y telefono con ayuda en vivo',
+      title: 'Cédula y teléfono con ayuda en vivo',
       summary: 'Los campos del cliente ahora autocompletan el guion y muestran avisos suaves cuando el dato va incompleto.',
       bullets: [
-        'Formato automatico para cedula, RIF y telefono.',
+        'Formato automático para cédula, RIF y teléfono.',
         'Ayudas visuales discretas sin bloquear la venta.',
         'Mejor lectura al cargar clientes frecuentes.'
       ],
@@ -59,14 +59,14 @@
       id: '2026-08-29-marcas-y-metodos',
       tone: 'rose',
       icon: 'fa-layer-group',
-      tag: 'Catalogo',
+      tag: 'Catálogo',
       date: '29 Ago 2026',
-      title: 'Control mas claro de marca y metodo de pago',
-      summary: 'Cuando un producto tiene varias marcas, el POS ahora lo deja mas visible y exige elegir la correcta antes de vender.',
+      title: 'Control más claro de marca y método de pago',
+      summary: 'Cuando un producto tiene varias marcas, el POS ahora lo deja más visible y exige elegir la correcta antes de vender.',
       bullets: [
         'Selector de marca con alerta visual discreta.',
-        'Nuevo metodo de pago Cambio Devolucion.',
-        'Filtro de reportes alineado con el nuevo metodo.'
+        'Nuevo método de pago Cambio Devolución.',
+        'Filtro de reportes alineado con el nuevo método.'
       ],
       href: '/reportes',
       cta: 'Ver reportes'
@@ -105,7 +105,7 @@
       icon: String(item.icon || 'fa-bell').trim() || 'fa-bell',
       tag: String(item.tag || 'Actualizacion').trim() || 'Actualizacion',
       date: String(item.date || '').trim(),
-      title: String(item.title || 'Nueva actualizacion').trim() || 'Nueva actualizacion',
+      title: String(item.title || 'Nueva actualización').trim() || 'Nueva actualización',
       summary: String(item.summary || '').trim(),
       bullets: Array.isArray(item.bullets)
         ? item.bullets.map((bullet) => String(bullet || '').trim()).filter(Boolean).slice(0, 5)
@@ -209,13 +209,16 @@
 
       .app-updates-peek {
         position: fixed;
-        top: calc(4.8rem + env(safe-area-inset-top, 0px));
-        right: 1rem;
+        /* Abajo a la izquierda: nunca tapa el panel de cobro (columna derecha del POS) ni los toasts (abajo a la derecha) */
+        left: 1rem;
+        bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+        right: auto;
+        top: auto;
         width: min(23rem, calc(100vw - 1.25rem));
         z-index: 75;
         pointer-events: none;
         opacity: 0;
-        transform: translateY(-10px) scale(0.98);
+        transform: translateY(10px) scale(0.98);
         transition: opacity 0.22s ease, transform 0.22s ease;
       }
 
@@ -892,7 +895,7 @@
     const unreadCount = getUnreadCount();
     const novedadesHtml = updates.length
       ? updates.map(buildUpdateCardHtml).join('')
-      : '<div class="app-updates-empty">No hay novedades publicadas todavia.</div>';
+      : '<div class="app-updates-empty">No hay novedades publicadas todavía.</div>';
 
     panel.innerHTML = `
       <div class="app-updates-panel__header">
@@ -941,7 +944,7 @@
         <div class="app-updates-peek__top">
           <div class="app-updates-peek__icon"><i class="fas ${escapeHtml(updateItem.icon || 'fa-bell')}"></i></div>
           <div class="app-updates-peek__meta">
-            <div class="app-updates-peek__eyebrow">Nueva actualizacion</div>
+            <div class="app-updates-peek__eyebrow">Nueva actualización</div>
             <div class="app-updates-peek__title">${escapeHtml(updateItem.title || '')}</div>
             <div class="app-updates-peek__summary">${escapeHtml(compactSummary)}</div>
           </div>

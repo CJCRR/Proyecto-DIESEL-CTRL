@@ -205,7 +205,7 @@ function renderSummary(resumen = {}) {
 function renderSerieMensual(series = []) {
   if (!chartEl) return;
   if (!Array.isArray(series) || !series.length) {
-    chartEl.innerHTML = '<div class="rounded-[22px] border border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-400">No hay ingresos aplicados para construir la serie.</div>';
+    chartEl.innerHTML = '<div class="rounded-[22px] border border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">No hay ingresos aplicados para construir la serie.</div>';
     return;
   }
 
@@ -256,7 +256,7 @@ function renderPuntualidad(puntualidad = {}) {
 function renderEmpresas(empresas = []) {
   if (!empresasEl) return;
   if (!Array.isArray(empresas) || !empresas.length) {
-    empresasEl.innerHTML = '<div class="rounded-[22px] border border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-400">No hay empresas con historial de suscripción todavía.</div>';
+    empresasEl.innerHTML = '<div class="rounded-[22px] border border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-500">No hay empresas con historial de suscripción todavía.</div>';
     return;
   }
 
@@ -302,7 +302,7 @@ function renderEmpresas(empresas = []) {
 function renderActividad(items = []) {
   if (!actividadEl) return;
   if (!Array.isArray(items) || !items.length) {
-    actividadEl.innerHTML = '<div class="rounded-[20px] border border-slate-200 bg-slate-50 px-4 py-5 text-sm text-slate-400">No hay actividad reciente de pagos.</div>';
+    actividadEl.innerHTML = '<div class="rounded-[20px] border border-slate-200 bg-slate-50 px-4 py-5 text-sm text-slate-500">No hay actividad reciente de pagos.</div>';
     return;
   }
 

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const db = require('../db');
 const { requireAuth } = require('./auth');
+const { autoPersistMarcaBreakdown } = require('../services/depositosService');
 
 // GET /productos - lista (paginada) de productos
 router.get('/', requireAuth, (req, res) => {
@@ -103,6 +104,19 @@ router.get('/:codigo', requireAuth, (req, res) => {
             `);
             for (const row of existencias) {
                 const marcas = stmtMarcas.all(producto.id, row.deposito_id) || [];
+                // Si hay stock en el depósito pero nunca se guardó el reparto por marca,
+                // persistirlo automáticamente (prefiriendo la marca descriptiva del producto)
+                // para que el POS encuentre stock por marca sin tener que guardar a mano.
+                if (!marcas.length && Number(row.cantidad || 0) > 0) {
+                    autoPersistMarcaBreakdown({
+                        productoId: producto.id,
+                        empresaId: producto.empresa_id,
+                        depositoId: row.deposito_id,
+                        total: row.cantidad,
+                        productoMarca: producto.marca,
+                    });
+                    marcas.push({ marca: (producto.marca || '').toString().trim(), cantidad: Number(row.cantidad || 0) || 0 });
+                }
                 row.marcas = marcas.map(m => ({
                     marca: m.marca,
                     cantidad: Number(m.cantidad || 0) || 0
