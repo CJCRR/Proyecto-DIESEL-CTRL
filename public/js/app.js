@@ -1,7 +1,7 @@
-import { sincronizarVentasPendientes } from './firebase-sync.js?v=20261015-sales1';
+import { sincronizarVentasPendientes } from './firebase-sync.js';
 import { authFetch, apiFetchJson } from './app-api.js';
 import { escapeHtml, showToast } from './app-utils.js';
-import { formatNumber, formatAntiguedad } from './format-utils.js';
+import { formatNumber } from './format-utils.js';
 import { guardarProductoLocal } from './db-local.js';
 
 import {
@@ -32,13 +32,6 @@ const CATALOGO_WARM_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 const tablaCuerpo = document.getElementById('venta-items-cuerpo');
 const btnVender = document.getElementById('btnVender');
-if (btnVender) {
-    btnVender.dataset.listenerReady = '1';
-    btnVender.addEventListener('click', (event) => {
-        event.preventDefault();
-        void registrarVenta();
-    });
-}
 // Toast container
 
 function setupKeyboardShortcuts() {
@@ -113,7 +106,7 @@ function setTasaUI(tasa, actualizadoEn) {
         const diffHrs = TASA_BCV_UPDATED_POS ? (Date.now() - new Date(TASA_BCV_UPDATED_POS).getTime()) / 36e5 : null;
         const show = diffHrs !== null && diffHrs > 8;
         alertEl.classList.toggle('hidden', !show);
-        if (show) alertEl.textContent = `Tasa sin actualizar hace ${formatAntiguedad(diffHrs)}`;
+        if (show) alertEl.textContent = `Tasa sin actualizar hace ${diffHrs.toFixed(1)}h`;
     }
 }
 
@@ -671,7 +664,6 @@ async function registrarPresupuesto() {
     const tasa = parseFloat(document.getElementById('v_tasa').value);
     const descuento = parseFloat(document.getElementById('v_desc') ? document.getElementById('v_desc').value : 0) || 0;
     const notas = document.getElementById('v_ref') ? document.getElementById('v_ref').value.trim() : '';
-    const metodoPago = document.getElementById('v_metodo')?.value || '';
     let nivelPrecio = 'base';
     try {
         if (window.currentPriceLevelKey) nivelPrecio = String(window.currentPriceLevelKey);
@@ -710,7 +702,7 @@ async function registrarPresupuesto() {
         const res = await apiFetchJson('/presupuestos', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items, cliente, cedula, telefono, tasa_bcv: tasa, descuento, notas, metodo_pago: metodoPago, nivel_precio: nivelPrecio })
+            body: JSON.stringify({ items, cliente, cedula, telefono, tasa_bcv: tasa, descuento, notas, nivel_precio: nivelPrecio })
         });
         showToast('Presupuesto guardado', 'success');
         finalizarVentaUI();
@@ -748,25 +740,12 @@ async function ensureNotaTemplateLoaded() {
     if (window.NotaTemplate && window.NotaTemplate.layout === layout && typeof window.NotaTemplate.buildNotaHTML === 'function') return;
     await new Promise((resolve, reject) => {
         const existing = document.getElementById(targetId);
-        if (existing) {
-            existing.remove();
-        }
+        if (existing) { existing.onload = resolve; existing.onerror = reject; return; }
         const s = document.createElement('script');
         s.id = targetId;
         s.src = targetSrc;
-        const timeout = setTimeout(() => reject(new Error('Tiempo agotado cargando la plantilla de nota')), 5000);
-        s.onload = () => {
-            clearTimeout(timeout);
-            if (window.NotaTemplate && window.NotaTemplate.layout === layout && typeof window.NotaTemplate.buildNotaHTML === 'function') {
-                resolve();
-            } else {
-                reject(new Error('La plantilla de nota no pudo inicializarse'));
-            }
-        };
-        s.onerror = () => {
-            clearTimeout(timeout);
-            reject(new Error('No se pudo cargar la plantilla de nota'));
-        };
+        s.onload = resolve;
+        s.onerror = reject;
         document.head.appendChild(s);
     });
 }
@@ -826,10 +805,6 @@ document.addEventListener('DOMContentLoaded', () => {
         // Limpiar cola legacy de ventas en localStorage (migrado a IndexedDB)
         try { localStorage.removeItem('ventas_pendientes'); } catch {}
     
-    // Esperar a que auth-guard confirme la sesión antes de las primeras llamadas
-    // a la API (evita 401 "No autorizado" por carrera al arrancar).
-    const authReady = window.__authReady || Promise.resolve(null);
-    void authReady.then(() => {
     initOfflineUI();
     void cargarConfigGeneral();
     void cargarVendedoresPOS();
@@ -845,7 +820,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         return null;
     }, 1200);
-    });
 
     const presId = new URLSearchParams(window.location.search).get('presupuesto');
     if (presId) cargarPresupuestoEnPOS(presId);

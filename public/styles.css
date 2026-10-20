@@ -2322,22 +2322,60 @@ html.dark body {
 html.dark .bg-white,
 html.dark .bg-white\/95,
 html.dark .bg-white\/96,
-html.dark .bg-white\/80 {
+html.dark .bg-white\/90,
+html.dark .bg-white\/80,
+html.dark .bg-white\/75 {
   background-color: #1e293b;
 }
 
 html.dark .bg-slate-50,
+html.dark .bg-slate-50\/90,
+html.dark .bg-slate-50\/80,
+html.dark .bg-slate-50\/70,
 html.dark .bg-slate-50\/60,
 html.dark .bg-slate-50\/40 {
   background-color: #0f172a;
 }
 
-html.dark .bg-slate-100 {
+html.dark .bg-slate-100,
+html.dark .bg-slate-100\/90 {
   background-color: #1e293b;
 }
 
 html.dark .bg-slate-200 {
   background-color: #334155;
+}
+
+/* Tarjetas del dashboard: su degradado blanco tapa el fondo oscuro.
+   Se aplica a .dashboard-card (todas, incluida la grande de valor inventario)
+   y a .dashboard-metric-card para que todas las KPI queden iguales. */
+html.dark .dashboard-card,
+html.dark .dashboard-metric-card {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.96), rgba(15, 23, 42, 0.96));
+}
+
+/* Verdes sobre fondo oscuro (márgenes, tendencias) */
+html.dark .text-green-600,
+html.dark .text-green-700 {
+  color: #4ade80;
+}
+
+/* Barra de filtros de inventario: su degradado blanco tapa el fondo oscuro */
+html.dark .inventory-filters {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.98));
+  border-color: #334155;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+/* Barra de resumen del reporte de ventas: mismo degradado blanco */
+html.dark .reportes-summary {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.92), rgba(15, 23, 42, 0.96));
+  border-color: #334155;
+}
+
+/* Texto del nombre de cliente en tarjetas de presupuesto */
+html.dark .reportes-pres-client {
+  color: #f1f5f9;
 }
 
 /* Texto */
