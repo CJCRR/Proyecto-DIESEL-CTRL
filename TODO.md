@@ -402,7 +402,7 @@ pm2 restart diesel-ctrl
 - [x] Crear `server/services/aiService.js` con function calling controlado para consultar inventario real.
 - [x] Filtrar la consulta por empresa, productos activos y stock agregado por depósitos; limitar a cinco resultados.
 - [x] Calcular el precio en bolívares usando la tasa BCV de la empresa y no exponer SQL a Gemini.
-- [x] Integrar Gemini como capa opcional en `handleMessage`, conservando las respuestas existentes como fallback.
+- [x] Usar Gemini como agente único: si falta la clave, falla el servicio o no hay texto, no enviar una respuesta de respaldo.
 - [x] Enviar alerta al administrador cuando hubo una consulta de productos, evitando autoalertas al mismo número.
 - [x] Añadir pruebas mockeadas para API key ausente y function calling, sin depender de una API real.
 - [x] Pasar la configuración IA al servicio de aplicación en `docker-compose.waha.yml` sin guardar la API key en el repositorio.
@@ -431,7 +431,18 @@ pm2 restart diesel-ctrl
 
 ### Rollback y contingencias
 
-- Si Gemini falla o se retira `GEMINI_API_KEY`, el bot continúa con `buildReply` y las reglas existentes.
+- Si Gemini falla o se retira `GEMINI_API_KEY`, el asistente no responde; no existe fallback al bot anterior.
 - Si el cambio de código causa problemas, detener PM2, restaurar el backup de SQLite solo si hubo una migración de datos, volver a la versión anterior e iniciar `pm2 start diesel-ctrl`.
 - Para una incidencia exclusiva de IA, quitar `GEMINI_API_KEY` del `.env`, reiniciar PM2 y revisar los logs; no es necesario tocar la base de datos.
 - No publicar la API key en Git, Compose ni logs. En producción se debe rotar la clave si fue expuesta.
+
+## Fase 47: Alertas de preguntas de Mercado Libre
+
+- [x] Crear OAuth Authorization Code con `state` de un solo uso y vinculación por empresa.
+- [x] Guardar access/refresh tokens cifrados con AES-256-GCM y serializar su renovación.
+- [x] Recibir notificaciones `questions` mediante una ruta callback secreta y validar app y seller.
+- [x] Guardar eventos en cola SQLite, deduplicar reintentos y responder HTTP 200 tras persistirlos.
+- [x] Procesar preguntas pendientes y enviar por WAHA alertas de preguntas aún no respondidas.
+- [ ] Configurar credenciales, URL OAuth y URL callback cuando el portal Developers permita crear la app.
+- [ ] Añadir controles visibles en Ajustes para vincular Mercado Libre y consultar su estado.
+- [ ] Vincular publicaciones (`item_id`) con productos NexaCTRL para incluir stock real en las alertas.

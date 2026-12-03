@@ -33,6 +33,7 @@ const { router: alertasRoutes } = require('./routes/alertas');
 const presupuestosRoutes = require('./routes/presupuestos');
 const depositosRoutes = require('./routes/depositos');
 const whatsappRoutes = require('./routes/whatsapp');
+const mercadoLibreRoutes = require('./routes/mercadolibre');
 
 const app = express();
 
@@ -149,6 +150,7 @@ const globalRateLimit = rateLimit({
     },
     skip: (req) => {
         const path = req.path;
+        if (path.startsWith('/api/mercadolibre/webhook/')) return true;
         const isStatic = path.startsWith('/styles') ||
             path.startsWith('/js') ||
             path.startsWith('/images') ||
@@ -382,6 +384,7 @@ app.use('/alertas', alertasRoutes);
 app.use('/presupuestos', presupuestosRoutes);
 app.use('/sync', syncRoutes);
 app.use('/whatsapp', whatsappRoutes);
+app.use('/api/mercadolibre', mercadoLibreRoutes);
 
 // Middleware 404: rutas no encontradas
 app.use((req, res, next) => {

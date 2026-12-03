@@ -19,6 +19,14 @@ services:
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.5-flash-lite}
       - ADMIN_WHATSAPP_NUMBER=${ADMIN_WHATSAPP_NUMBER:-}
       - ADMIN_WHATSAPP_LID=${ADMIN_WHATSAPP_LID:-}
+    # Evita que la app estrangule la VM si algo se descontrola
+    mem_limit: 768m
+    memswap_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   waha:
     image: devlikeapro/waha
@@ -39,3 +47,11 @@ services:
     volumes:
       - ./waha/sessions:/app/.sessions
     restart: unless-stopped
+    # Corte de emergencia: WAHA no puede comerse toda la RAM de la VM
+    mem_limit: 1g
+    memswap_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

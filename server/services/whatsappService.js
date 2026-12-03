@@ -699,22 +699,26 @@ async function handleMessage(from, text, empresaContext = null) {
             return;
         }
 
-        let reply;
+        if (!String(process.env.GEMINI_API_KEY || '').trim()) {
+            logger.warn('whatsappService: mensaje omitido porque GEMINI_API_KEY no está configurada', {
+                empresaId: activeEmpresaId,
+            });
+            return;
+        }
+
         let productosConsultados = [];
 
-        if (String(process.env.GEMINI_API_KEY || '').trim()) {
-            const resultadoIA = await procesarMensajeConIA(from, text, empresaContext);
-            if (resultadoIA && resultadoIA.respuestaTexto) {
-                reply = resultadoIA.respuestaTexto;
-                productosConsultados = Array.isArray(resultadoIA.productosConsultados)
-                    ? resultadoIA.productosConsultados
-                    : [];
-            }
+        const resultadoIA = await procesarMensajeConIA(from, text, empresaContext);
+        if (!resultadoIA || !String(resultadoIA.respuestaTexto || '').trim()) {
+            logger.warn('whatsappService: Gemini no generó respuesta; no se enviará mensaje', {
+                empresaId: activeEmpresaId,
+            });
+            return;
         }
-
-        if (!reply) {
-            reply = await buildReply(from, text, empresaContext);
-        }
+        const reply = resultadoIA.respuestaTexto;
+        productosConsultados = Array.isArray(resultadoIA.productosConsultados)
+            ? resultadoIA.productosConsultados
+            : [];
 
         await sendMessage(from, reply, empresaContext);
 
@@ -755,16 +759,6 @@ async function handleMessage(from, text, empresaContext = null) {
             message: error.message,
             stack: error.stack,
         });
-
-        try {
-            await sendMessage(from, await buildReply(from, text, empresaContext), empresaContext);
-        } catch (fallbackError) {
-            logger.error('whatsappService: error en fallback', {
-                message: fallbackError.message,
-                stack: fallbackError.stack,
-            });
-            await sendMessage(from, 'Ocurrio un error procesando tu solicitud. Por favor intenta de nuevo en unos momentos.', empresaContext);
-        }
     }
 }
 

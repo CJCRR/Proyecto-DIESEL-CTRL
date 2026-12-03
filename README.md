@@ -85,6 +85,37 @@ En despliegues donde ese archivo no exista, el servidor puede generarlo en runti
 
 Si no se define el archivo privado ni esas variables, la app sigue cargando pero Firebase queda deshabilitado en esa instancia.
 
+## Alertas de preguntas de Mercado Libre
+
+La integración OAuth vincula una cuenta de vendedor por empresa. Las preguntas nuevas se guardan en una cola SQLite y se notifican por WhatsApp mediante WAHA. NexaCTRL no responde preguntas automáticamente. El aviso incluye el texto y enlace de la publicación cuando Mercado Libre los devuelve.
+
+Configura estas variables en el `.env` del servidor; no las guardes en Git:
+
+- `ML_CLIENT_ID`: ID de la aplicación de Mercado Libre.
+- `ML_CLIENT_SECRET`: secreto de la aplicación.
+- `ML_REDIRECT_URI`: URI exacta registrada en Developers, normalmente `https://nexactrl.com/api/mercadolibre/oauth/callback`.
+- `ML_APPLICATION_ID`: ID de aplicación recibido en notificaciones; si se omite, se usa `ML_CLIENT_ID`.
+- `ML_WEBHOOK_SECRET`: valor aleatorio privado que forma parte de la URL callback.
+- `ML_TOKEN_ENCRYPTION_KEY`: 32 bytes aleatorios en hexadecimal para cifrar access y refresh tokens con AES-256-GCM.
+- `ML_SITE`: sitio de la cuenta; por ejemplo, `MLV` para Venezuela.
+
+Genera los dos secretos de servidor en la VM y guarda sus salidas directamente en `.env`; no las publiques ni las envíes por chat:
+
+```bash
+openssl rand -hex 32
+openssl rand -hex 32
+```
+
+Usa una salida para `ML_WEBHOOK_SECRET` y la otra para `ML_TOKEN_ENCRYPTION_KEY`. El callback de notificaciones a registrar en la aplicación tiene este formato:
+
+```text
+https://nexactrl.com/api/mercadolibre/webhook/VALOR_DE_ML_WEBHOOK_SECRET
+```
+
+Con una sesión iniciada en NexaCTRL, un admin de empresa puede abrir `/api/mercadolibre/oauth/start` para vincular su vendedor. El callback debe coincidir exactamente con `ML_REDIRECT_URI`. Los tokens se guardan cifrados en SQLite; el refresh token se reemplaza en cada renovación, usando el `expires_in` informado por Mercado Libre.
+
+El webhook guarda el evento antes de contestar `200`, deduplica reintentos y procesa la pregunta fuera de la petición HTTP. La alerta se envía al número configurado en Ajustes de WhatsApp de la empresa. El stock NexaCTRL aún no se incluye: falta relacionar cada `item_id` de Mercado Libre con un producto local.
+
 ## Pruebas
 
 Para correr las pruebas:

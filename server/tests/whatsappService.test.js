@@ -1,7 +1,15 @@
 jest.mock('../services/logger', () => ({
   info: jest.fn(),
+  warn: jest.fn(),
   error: jest.fn(),
 }));
+
+jest.mock('../services/aiService', () => ({
+  procesarMensajeConIA: jest.fn(),
+}));
+
+jest.mock('http', () => ({ request: jest.fn() }));
+jest.mock('https', () => ({ request: jest.fn() }));
 
 jest.mock('../db', () => ({
   prepare: jest.fn(),
@@ -32,13 +40,18 @@ jest.mock('../services/ajustesService', () => ({
 describe('whatsappService', () => {
   beforeEach(() => {
     jest.resetModules();
+    jest.clearAllMocks();
     process.env.WHATSAPP_EMPRESA_ID = '1';
     process.env.WHATSAPP_NIVEL_PRECIO = '1';
+    process.env.WHATSAPP_PROVIDER = 'waha';
+    delete process.env.GEMINI_API_KEY;
   });
 
   afterEach(() => {
     delete process.env.WHATSAPP_EMPRESA_ID;
     delete process.env.WHATSAPP_NIVEL_PRECIO;
+    delete process.env.WHATSAPP_PROVIDER;
+    delete process.env.GEMINI_API_KEY;
   });
 
   function loadServiceWithProducts(productos) {
@@ -123,5 +136,42 @@ describe('whatsappService', () => {
 
     expect(service.__testables.normalizeWhatsappPhone('+58 414-8804292')).toBe('584148804292');
     expect(service.__testables.normalizeWhatsappPhone('584148804292')).toBe('584148804292');
+  });
+
+  test('no responde ni usa el bot de respaldo si falta la clave de Gemini', async () => {
+    const service = require('../services/whatsappService');
+    const { procesarMensajeConIA } = require('../services/aiService');
+    const http = require('http');
+
+    await service.handleMessage('cliente-1', 'Hola', { id: 1 });
+
+    expect(procesarMensajeConIA).not.toHaveBeenCalled();
+    expect(http.request).not.toHaveBeenCalled();
+  });
+
+  test('no responde ni usa el bot de respaldo si Gemini no produce texto', async () => {
+    process.env.GEMINI_API_KEY = 'test-key';
+    const service = require('../services/whatsappService');
+    const { procesarMensajeConIA } = require('../services/aiService');
+    const http = require('http');
+    procesarMensajeConIA.mockResolvedValue(null);
+
+    await service.handleMessage('cliente-1', 'Hola', { id: 1 });
+
+    expect(procesarMensajeConIA).toHaveBeenCalledTimes(1);
+    expect(http.request).not.toHaveBeenCalled();
+  });
+
+  test('no responde ni usa el bot de respaldo cuando Gemini falla', async () => {
+    process.env.GEMINI_API_KEY = 'test-key';
+    const service = require('../services/whatsappService');
+    const { procesarMensajeConIA } = require('../services/aiService');
+    const http = require('http');
+    procesarMensajeConIA.mockRejectedValue(new Error('Gemini no disponible'));
+
+    await service.handleMessage('cliente-1', 'Hola', { id: 1 });
+
+    expect(procesarMensajeConIA).toHaveBeenCalledTimes(1);
+    expect(http.request).not.toHaveBeenCalled();
   });
 });

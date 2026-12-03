@@ -1310,6 +1310,54 @@ const migrations = [
         db.prepare('ALTER TABLE presupuestos ADD COLUMN metodo_pago TEXT').run();
       }
     }
+  },
+  {
+    id: '049_mercadolibre_alertas',
+    up: () => {
+      db.prepare(`CREATE TABLE IF NOT EXISTS mercadolibre_accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        empresa_id INTEGER NOT NULL UNIQUE,
+        seller_id TEXT NOT NULL UNIQUE,
+        access_token_enc TEXT NOT NULL,
+        refresh_token_enc TEXT NOT NULL,
+        token_expires_at TEXT NOT NULL,
+        creado_en TEXT DEFAULT (datetime('now')),
+        actualizado_en TEXT DEFAULT (datetime('now')),
+        FOREIGN KEY(empresa_id) REFERENCES empresas(id)
+      )`).run();
+
+      db.prepare(`CREATE TABLE IF NOT EXISTS mercadolibre_webhook_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        dedupe_key TEXT NOT NULL UNIQUE,
+        empresa_id INTEGER NOT NULL,
+        seller_id TEXT NOT NULL,
+        topic TEXT NOT NULL,
+        resource TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'pendiente',
+        intentos INTEGER NOT NULL DEFAULT 0,
+        proximo_intento_en TEXT DEFAULT (datetime('now')),
+        ultimo_error TEXT,
+        recibido_en TEXT DEFAULT (datetime('now')),
+        actualizado_en TEXT DEFAULT (datetime('now')),
+        procesado_en TEXT,
+        FOREIGN KEY(empresa_id) REFERENCES empresas(id)
+      )`).run();
+
+      db.prepare(`CREATE TABLE IF NOT EXISTS mercadolibre_oauth_states (
+        state TEXT PRIMARY KEY,
+        empresa_id INTEGER NOT NULL,
+        expira_en TEXT NOT NULL,
+        usado_en TEXT,
+        creado_en TEXT DEFAULT (datetime('now')),
+        FOREIGN KEY(empresa_id) REFERENCES empresas(id)
+      )`).run();
+
+      db.prepare(`CREATE INDEX IF NOT EXISTS idx_ml_events_queue
+        ON mercadolibre_webhook_events (estado, proximo_intento_en, id)`).run();
+      db.prepare(`CREATE INDEX IF NOT EXISTS idx_ml_oauth_expiry
+        ON mercadolibre_oauth_states (expira_en, usado_en)`).run();
+    }
   }
 ];
 

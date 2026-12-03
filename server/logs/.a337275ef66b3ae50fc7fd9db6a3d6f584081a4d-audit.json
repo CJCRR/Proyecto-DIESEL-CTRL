@@ -6,49 +6,9 @@
     "auditLog": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\.a337275ef66b3ae50fc7fd9db6a3d6f584081a4d-audit.json",
     "files": [
         {
-            "date": 1791483972198,
-            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-10-08.log",
-            "hash": "0996dc2c60d46667b0ebe4422349683da859582371e4f2a9acb9ba0005cfcfbd"
-        },
-        {
-            "date": 1791639817429,
-            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-10-10.log",
-            "hash": "63c8af52949f56dfba2014701728b3dc757384974e5d89e42348224a0433a800"
-        },
-        {
-            "date": 1791826261139,
-            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-10-12.log",
-            "hash": "9a35e2623aebf64e943a3f0879007f2d98782ff939468950764985ebc31478c1"
-        },
-        {
-            "date": 1791998135475,
-            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-10-14.log",
-            "hash": "8688db7f45a9b98ef897a17e73f71b290905016a59c7706d771c22bd006f6ad5"
-        },
-        {
-            "date": 1792074870921,
-            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-10-15.log",
-            "hash": "75f4a587923881cf2f1d0d37034243c754c4da11aa311441240d727a218d9981"
-        },
-        {
-            "date": 1792153404534,
-            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-10-16.log",
-            "hash": "97d3a79b7fad4ba5319e758885ff79584004055dd509022d6efbc978c39176da"
-        },
-        {
-            "date": 1792243252241,
-            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-10-17.log",
-            "hash": "b8a9a0c1fa49519d06b11a098b3e8392eb34e0c0d49a80694c09abfd5ca8f3e9"
-        },
-        {
-            "date": 1792425599530,
-            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-10-19.log",
-            "hash": "5af5dfa81310dd21bb5881ad13540918b27af817423c2543b99b5b75c2dfd1e9"
-        },
-        {
-            "date": 1792499760739,
-            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-10-20.log",
-            "hash": "300c144b29285857dc58d1ba2476e05eabae2cab4dd73a2b6549494bbc7b8fc8"
+            "date": 1796313068181,
+            "name": "C:\\Users\\ALPHA DIESEL\\Documents\\Diesel-CTRL\\server\\logs\\app-2026-12-03.log",
+            "hash": "5537ccd706be5c985470b9d969c620d27a65d8e338bd58ef853548c62ead55cb"
         }
     ],
     "hashType": "sha256"

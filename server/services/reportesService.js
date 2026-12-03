@@ -57,6 +57,31 @@ function appendEmpresaFilter(where, params, { alias = 'v', empresaId } = {}) {
   }
 }
 
+/**
+ * Añade el filtro por método de pago sobre la columna `alias.metodo_pago`.
+ *
+ * El POS guarda el efectivo diferenciado por moneda (`efectivo_$` y
+ * `efectivo_Bs`), por eso el valor "efectivo" del filtro de reportes agrupa
+ * todas las variantes (`efectivo`, `efectivo_$`, `efectivo_Bs`, `EFECTIVO`)
+ * en vez de comparar exacto.
+ * El resto de métodos se comparan sin distinguir mayúsculas.
+ *
+ * @param {string[]} where
+ * @param {Array<string|number>} params
+ * @param {string} metodo
+ * @param {{alias?:string}} opts
+ */
+function appendMetodoFilter(where, params, metodo, { alias = 'v' } = {}) {
+  const valor = String(metodo || '').trim();
+  if (!valor) return;
+  if (/^efectivo$/i.test(valor)) {
+    where.push(`LOWER(${alias}.metodo_pago) LIKE 'efectivo%'`);
+    return;
+  }
+  where.push(`LOWER(${alias}.metodo_pago) = LOWER(?)`);
+  params.push(valor);
+}
+
 function queryVentasRango({ desde, hasta, cliente, vendedor, metodo, limit = 500, offset = 0, empresaId }) {
   const where = [];
   const params = [];
@@ -64,7 +89,7 @@ function queryVentasRango({ desde, hasta, cliente, vendedor, metodo, limit = 500
   appendEmpresaFilter(where, params, { alias: 'v', empresaId });
   if (cliente) { where.push("(v.cliente LIKE ? OR v.cedula LIKE ? OR v.telefono LIKE ?)"); params.push('%' + cliente + '%', '%' + cliente + '%', '%' + cliente + '%'); }
   if (vendedor) { where.push("v.vendedor LIKE ?"); params.push('%' + vendedor + '%'); }
-  if (metodo) { where.push("v.metodo_pago = ?"); params.push(metodo); }
+  appendMetodoFilter(where, params, metodo, { alias: 'v' });
   const whereSQL = where.length ? ('WHERE ' + where.join(' AND ')) : '';
 
   const rows = db.prepare(`
@@ -1608,7 +1633,7 @@ function getComisionesVendedores({ desde, hasta, cliente, vendedor, metodo, empr
   if (hasta) { where.push("date(v.fecha) <= date(?)"); params.push(hasta); }
   if (cliente) { where.push("(v.cliente LIKE ? OR v.cedula LIKE ? OR v.telefono LIKE ?)"); params.push('%' + cliente + '%', '%' + cliente + '%', '%' + cliente + '%'); }
   if (vendedor) { where.push("COALESCE(u.nombre_completo, u.username, v.vendedor) LIKE ?"); params.push('%' + vendedor + '%'); }
-  if (metodo) { where.push("v.metodo_pago = ?"); params.push(metodo); }
+  appendMetodoFilter(where, params, metodo, { alias: 'v' });
   if (empresaId !== undefined && empresaId !== null) {
     where.push('u.empresa_id = ?');
     params.push(empresaId);
